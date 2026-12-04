@@ -15,6 +15,9 @@ jobs:
   test:
     runs-on: windows-latest
 
+    env:
+      PYTHONUTF8: "1"
+
     steps:
       - name: Baixar codigo-fonte
         uses: actions/checkout@v6
@@ -30,8 +33,5 @@ jobs:
       - name: Verificar sintaxe
         run: python -m compileall -q .
 
-      - name: Testes principais
-        run: python -m unittest discover -s tests -v
-
-      - name: Testes das atualizacoes
+      - name: Executar testes do EGC
         run: python -m unittest discover -s . -p "test_*.py" -v
