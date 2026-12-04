@@ -63,6 +63,9 @@ class Hub:
             def catalog():
                 return sorted((json.loads(r[0]) for r in run("SELECT doc FROM packs")), key=lambda x:(x["order"],x["name"]))
             if action == "catalog": return catalog()
+            if action == "editorial":
+                from editorial import feed
+                return feed(db)
             raise PermissionError("Recursos sociais aguardam autorização Xbox.")
 
 

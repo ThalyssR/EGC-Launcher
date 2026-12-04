@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("EGC_DATA") or Path(os.getenv("LOCALAPPDATA") or Path.home()) / "EGCLauncher")
-VERSION = "0.1.11"
+VERSION = "0.1.22"
 
 def read(path, default):
     return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else default
@@ -58,6 +58,25 @@ def pack(data):
     item.update(ram=int(data["ram"]), order=int(data["order"]), maintenance=bool(data.get("maintenance")))
     if not 1 <= item["ram"] <= 1024 or len(item["log"]) > 16000:
         raise ValueError("Revise a RAM e o tamanho das notas.")
+    def choice(key, values, default):
+        v=data.get(key) or default
+        if v not in values: raise ValueError("Opção inválida: "+key)
+        return v
+    def color(key,default):
+        v=data.get(key) or default
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}",v): raise ValueError("Cor inválida: "+key)
+        return v
+    item.update(wallpaperType=choice("wallpaperType",("image","video"),"image"), titleEffect=choice("titleEffect",("none","gradient","rainbow"),"none"), serverStatus=choice("serverStatus",("auto","online","offline","maintenance"),"maintenance" if item["maintenance"] else "auto"), packageType=choice("packageType",("mrpack","zip"),"mrpack"), loader=choice("loader",("vanilla","fabric","quilt","forge","neoforge"),"vanilla"))
+    for key,default in (("titleColor1","#b6ed7a"),("titleColor2","#69b9ed"),("selectedColor","#283622"),("tagColor1","#b6ed7a"),("tagColor2","#303630")):
+        item[key]=color(key,default)
+    for key,n in (("titleIcon",300),("tag1",32),("tag2",32),("sideName",64),("loaderVersion",100)):
+        item[key]=str(data.get(key) or "").strip()[:n]
+    item['wallpaperFit']=choice('wallpaperFit',('contain','cover','art'),'contain')
+    for key in ('wallpaperX','wallpaperY'):
+        item[key]=max(0,min(100,int(data.get(key,50))))
+    if item["titleIcon"]: https(item["titleIcon"])
+    if item["loader"]!="vanilla" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,99}",item["loaderVersion"]): raise ValueError("Informe a versão do carregador.")
+    item["maintenance"]=item["serverStatus"]=="maintenance" or (item["serverStatus"]=="auto" and item["maintenance"])
     return item
 
 

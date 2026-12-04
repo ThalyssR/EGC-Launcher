@@ -1,4 +1,4 @@
-﻿param([string]$SessionDir,[string]$IconFile,[string]$ReadyFile)
+param([string]$SessionDir,[string]$IconFile,[string]$ReadyFile)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -102,8 +102,9 @@ try {try {$owns=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$own
    }
   }
  })
- $icon.ContextMenuStrip=$menu
+
  $icon.add_MouseClick({param($sender,$e)
+  if($e.Button -eq [Windows.Forms.MouseButtons]::Right){$menu.Show([Windows.Forms.Cursor]::Position);return}
   if($e.Button -ne [Windows.Forms.MouseButtons]::Left){return}
   $all=@(Sessions | Where-Object {$_.shellPid})
   if(-not $all.Count){return}
