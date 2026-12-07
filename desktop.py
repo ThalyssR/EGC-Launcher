@@ -360,6 +360,8 @@ class Desktop:
             except InterruptedError:
                 self.job={"phase":"idle","text":"Operação cancelada. O download poderá ser retomado.","percent":0,"pack":id}
             except Exception as e:
+                import httpdiag
+                httpdiag.failure(e,"game")
                 self.job={"phase":"idle" if self.cancel_event.is_set() else "error","text":"Operação cancelada." if self.cancel_event.is_set() else str(e),"percent":0,"pack":id}
             finally:
                 if license_lock: license_lock.close()

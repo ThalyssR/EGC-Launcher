@@ -4,7 +4,7 @@
   <p><strong>ElGatoCarioca · Minecraft Java Edition</strong></p>
   <p>Seus modpacks, suas instâncias, sua comunidade.<br />Your modpacks, your instances, your community.</p>
   <p>
-    <img alt="Versão 0.1.11" src="https://img.shields.io/badge/vers%C3%A3o-0.1.11-a6ee66?style=flat-square&labelColor=17261b" />
+    <img alt="Versão 0.1.23" src="https://img.shields.io/badge/vers%C3%A3o-0.1.23-a6ee66?style=flat-square&labelColor=17261b" />
     <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square" />
     <img alt="Licença MIT para o código próprio" src="https://img.shields.io/badge/code-MIT-a6ee66?style=flat-square&labelColor=17261b" />
     <img alt="Em desenvolvimento" src="https://img.shields.io/badge/status-in%20development-d6a85f?style=flat-square" />

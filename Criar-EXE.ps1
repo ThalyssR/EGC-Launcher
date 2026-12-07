@@ -20,7 +20,7 @@ $work=Join-Path ([IO.Path]::GetTempPath()) ('egc-build-'+[Guid]::NewGuid().ToStr
 $stage=Join-Path $work 'app'
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
-  $names=@('common.py','desktop.py','editorial.py','game.py','hub.py','instancezip.py','launcher.pyw','lifecycle.py','presence.py','memory.py','multi.py','overlay.py','updates.py','voicebridge.py','catalog.json','community.json','tray.ps1','requirements.txt','LICENSE','web','native')
+  $names=@('common.py','desktop.py','editorial.py','game.py','httpdiag.py','hub.py','instancezip.py','launcher.pyw','lifecycle.py','presence.py','memory.py','multi.py','overlay.py','updates.py','voicebridge.py','catalog.json','community.json','tray.ps1','requirements.txt','LICENSE','web','native')
   foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $stage -Recurse -Force}
   Copy-Item -LiteralPath $runtime -Destination (Join-Path $stage 'python') -Recurse -Force
   # No accounts, launcher settings, modpacks or AppData are packaged.
@@ -30,7 +30,10 @@ try {
   Remove-Item -LiteralPath (Join-Path $native 'EGCNative.cs')
   $payload=Join-Path $work 'payload.zip'
   [IO.Compression.ZipFile]::CreateFromDirectory($stage,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
-  $out=Join-Path ([Environment]::GetFolderPath('Desktop')) 'EGC Launcher 0.1.22.exe'
+  $versionLine = Select-String -Path (Join-Path $PSScriptRoot 'common.py') -Pattern '^VERSION\s*=\s*"(\d+\.\d+\.\d+)"'
+  if (!$versionLine) { throw 'VERSION invalida em common.py' }
+  $version = $versionLine.Matches[0].Groups[1].Value
+  $out=Join-Path ([Environment]::GetFolderPath('Desktop')) "EGC Launcher $version.exe"
   if (Test-Path $out) { throw "Ja existe $out. Renomeie o arquivo anterior antes de compilar novamente." }
   $update=Join-Path ([Environment]::GetFolderPath('Desktop')) 'EGC-Launcher.zip'
   $exe=Join-Path $work 'launcher.exe'
