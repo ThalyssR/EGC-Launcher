@@ -14,16 +14,45 @@ internal sealed class EGCWindow : Form {
     readonly Timer timer = new Timer(); readonly NotifyIcon tray = new NotifyIcon(); readonly ContextMenuStrip menu = new ContextMenuStrip(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
     bool shutdown, initiallyHidden, loaded, resizing; string currentPreset="large";
     Uri origin;
+    readonly List<FriendToast> friendToasts = new List<FriendToast>();
+    void DismissFriendToasts(){
+        foreach(var toast in friendToasts.ToArray()) toast.Close();
+    }
+    void FriendMessage(string source, string message){
+        Uri sender;
+        if (!Uri.TryCreate(source,UriKind.Absolute,out sender) || sender.GetLeftPart(UriPartial.Authority)!=origin.GetLeftPart(UriPartial.Authority) || message.Length>512) return;
+        var data=json.Deserialize<Dictionary<string,object>>(message);
+        object kind, raw, label, motion;
+        if(data==null || !data.TryGetValue("kind",out kind))return;
+        if(Equals(kind,"clear-friend-notices")){DismissFriendToasts();return;}
+        if(!Equals(kind,"friend-online") || !data.TryGetValue("name",out raw))return;
+        string name=raw as string;
+        if(String.IsNullOrWhiteSpace(name)||name.Length>32)return;
+        if(friendToasts.Count>=3)friendToasts[0].Close();
+        string title=data.TryGetValue("title",out label)&&Equals(label,"Friend online")?"Friend online":"Amigo online";
+        var toast=new FriendToast(name,title,data.TryGetValue("motion",out motion)&&Equals(motion,false));
+        friendToasts.Add(toast);
+        toast.FormClosed+=delegate{friendToasts.Remove(toast);ArrangeFriendToasts();};
+        ArrangeFriendToasts();toast.Show();
+    }
+    void ArrangeFriendToasts(){
+        var area=Screen.FromControl(this).WorkingArea;
+        int bottom=area.Bottom-15;
+        for(int i=friendToasts.Count-1;i>=0;i--){
+            var toast=friendToasts[i];bottom-=toast.Height;
+            toast.Location=new Point(area.Right-toast.Width-16,bottom);bottom-=8;
+        }
+    }
     EGCWindow(string[] a) {
         root = Path.GetFullPath(a[0]); slot = a[1]; parent = int.Parse(a[2]); initiallyHidden = a[3]=="hidden";
         if(initiallyHidden)Opacity=0;
-        Text = "EGC Launcher DEV · ElGatoCarioca ["+slot+"-"+parent+"]";
+        Text = "EGC Launcher · ElGatoCarioca ["+slot+"-"+parent+"]";
         StartPosition=FormStartPosition.CenterScreen; FormBorderStyle=FormBorderStyle.FixedDialog; SizeGripStyle=SizeGripStyle.Hide; MaximizeBox=false; MinimizeBox=true; AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(16,19,18); view.Dock=DockStyle.Fill; Controls.Add(view);
         try { Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         string preset="large"; try { preset=json.Deserialize<string>(File.ReadAllText(Path.Combine(Directory.GetParent(root).FullName,"window-preset.json"))); } catch { }
         ResizePreset(preset);
-        tray.Icon=Icon??SystemIcons.Application; tray.Text="EGC Launcher DEV"; tray.Visible=true;
+        tray.Icon=Icon??SystemIcons.Application; tray.Text="EGC Launcher"; tray.Visible=true;
         menu.BackColor=Color.FromArgb(28,39,30);menu.ForeColor=Color.FromArgb(218,241,201);menu.ShowImageMargin=false;menu.Padding=new Padding(6);
         menu.RenderMode=ToolStripRenderMode.Professional;menu.Renderer=new ToolStripProfessionalRenderer(new EGCColors());
         menu.Items.Add("Abrir launcher",null,delegate { ShowLauncher(); });
@@ -31,7 +60,7 @@ internal sealed class EGCWindow : Form {
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Sair",null,delegate { if(MessageBox.Show("Encerrar esta sessão do launcher e o jogo vinculado?","EGC Launcher",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes){shutdown=true;Close();} });
         tray.ContextMenuStrip=menu; tray.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left)ShowLauncher();};
-        FormClosed+=delegate {tray.Visible=false;tray.Dispose();menu.Dispose();timer.Stop();};
+        FormClosed+=delegate {DismissFriendToasts();tray.Visible=false;tray.Dispose();menu.Dispose();timer.Stop();};
         Load += async delegate {
             try {
                 var registry = Read(Path.Combine(root,slot+".json"));
@@ -48,7 +77,10 @@ internal sealed class EGCWindow : Form {
                 core.NavigationStarting+=(sender,e)=>{Uri u;if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out u)||u.Scheme!=origin.Scheme||u.Host!=origin.Host||u.Port!=origin.Port)e.Cancel=true;};
                 core.NewWindowRequested+=(sender,e)=>{e.Handled=true;Uri u;if(Uri.TryCreate(e.Uri,UriKind.Absolute,out u)&&u.Scheme=="https"&&String.IsNullOrEmpty(u.UserInfo))try{Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});}catch{}};
                 core.PermissionRequested+=(sender,e)=>{Uri u;if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out u)||u.Scheme!=origin.Scheme||u.Host!=origin.Host||u.Port!=origin.Port){e.State=CoreWebView2PermissionState.Deny;return;}if(e.PermissionKind==CoreWebView2PermissionKind.Microphone){e.State=MessageBox.Show(this,"Permitir que o EGC acesse seu microfone para detectar dispositivos ou conversar na party?","Permissão de áudio",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes?CoreWebView2PermissionState.Allow:CoreWebView2PermissionState.Deny;}};
-                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.egcNativePermissions=true;");
+                core.WebMessageReceived+=(sender,e)=>{
+                    try{FriendMessage(e.Source,e.WebMessageAsJson);}catch(ArgumentException){}catch(InvalidOperationException){}
+                };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.egcNativePermissions=true;window.egcPresenceToast=true;");
                 core.Navigate(origin.AbsoluteUri); loaded=true; if(initiallyHidden)Hide(); Opacity=1;
             } catch(Exception e) { MessageBox.Show("Falha ao abrir WebView2: "+e.Message,"EGC Launcher"); shutdown=true; Close(); }
         };
@@ -102,4 +134,34 @@ internal sealed class EGCWindow : Form {
         }
     }
     [STAThread] static void Main(string[] args){if(args.Length!=4)return;Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new EGCWindow(args));}
+}
+
+internal sealed class FriendToast : Form {
+    readonly Timer animation=new Timer();
+    readonly Stopwatch elapsed=new Stopwatch();
+    readonly bool reduced;
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams {
+        get { var p=base.CreateParams; p.ExStyle|=0x08000080; return p; }
+    }
+    public FriendToast(string name,string title,bool reducedMotion){
+        reduced=reducedMotion;FormBorderStyle=FormBorderStyle.None;
+        ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;
+        ClientSize=new Size(296,76);BackColor=Color.FromArgb(28,39,33);
+        var mark=new Panel{Left=0,Top=0,Width=4,Height=76,BackColor=Color.FromArgb(182,237,122)};
+        var emblem=new PictureBox{Left=18,Top=20,Size=new Size(36,36),SizeMode=PictureBoxSizeMode.Zoom};
+        using(var icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)){if(icon!=null)emblem.Image=icon.ToBitmap();}
+        var heading=new Label{Text=title,Left=68,Top=12,Width=200,Height=19,ForeColor=mark.BackColor};
+        var player=new Label{Text=name,Left=68,Top=32,Width=224,Height=29,ForeColor=Color.White,AutoEllipsis=true};
+        heading.Font=new Font("Segoe UI",9);player.Font=new Font("Segoe UI",13,FontStyle.Bold);
+        Controls.AddRange(new Control[]{mark,emblem,heading,player});
+        Opacity=reduced?1:0;animation.Interval=24;
+        Shown+=delegate{elapsed.Start();animation.Start();};
+        animation.Tick+=delegate{
+            double ms=elapsed.Elapsed.TotalMilliseconds;
+            if(ms>=3000){Close();return;}
+            if(!reduced)Opacity=Math.Max(0,Math.Min(1,Math.Min(ms/290,(3000-ms)/350)));
+        };
+        FormClosed+=delegate{animation.Dispose();if(emblem.Image!=null)emblem.Image.Dispose();heading.Font.Dispose();player.Font.Dispose();};
+    }
 }
