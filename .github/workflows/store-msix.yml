@@ -1,0 +1,52 @@
+name: EGC Launcher Microsoft Store
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: egc-store-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  msix:
+    if: github.repository == 'ThalyssR/EGC-Launcher' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt
+      - name: Testes do launcher
+        run: python -m unittest discover -s . -p 'test_*.py' -v
+      - name: Testar notificacoes de amigos
+        run: node tests/friend-online.test.cjs
+      - name: Preparar WebView2 SDK
+        shell: powershell
+        run: |
+          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP\egc-sdk" -ExcludeVersion -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'Falha no NuGet' }
+          $sdk = "$env:RUNNER_TEMP\egc-sdk\Microsoft.Web.WebView2"
+          Copy-Item "$sdk\lib\net462\Microsoft.Web.WebView2.Core.dll" native -Force
+          Copy-Item "$sdk\lib\net462\Microsoft.Web.WebView2.WinForms.dll" native -Force
+          Copy-Item "$sdk\runtimes\win-x64\native\WebView2Loader.dll" native -Force
+          'Microsoft WebView2 SDK 1.0.2903.40. Copyright Microsoft Corporation. https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40/License' | Set-Content native/NOTICE.txt -Encoding utf8
+      - name: Compilar MSIX para a Microsoft Store
+        shell: powershell
+        run: .\Criar-MSIX.ps1 -RuntimeFolder "$env:pythonLocation"
+      - name: Disponibilizar pacote MSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: EGC-Launcher-Store-MSIX
+          path: dist/store/
+          if-no-files-found: error
+          retention-days: 30
