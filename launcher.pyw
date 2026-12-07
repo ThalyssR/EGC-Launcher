@@ -7,7 +7,7 @@ import traceback
 from pathlib import Path
 
 base=Path(__file__).resolve().parent
-data=Path(os.getenv("EGC_DATA") or Path(os.getenv("LOCALAPPDATA") or Path.home())/"EGCLauncher")
+data=Path(os.getenv("EGC_DATA") or Path(os.getenv("LOCALAPPDATA") or Path.home())/"EGCLauncher-DEV")
 try:
     active=json.loads((data/"active.json").read_text()) if (data/"active.json").exists() else ""
     release=data/"releases"/active if isinstance(active,str) and re.fullmatch(r"\d+\.\d+\.\d+",active) else base
@@ -17,6 +17,7 @@ try:
             return tuple(map(int,match.group(1).split("."))) if match else (0,0,0)
         except OSError: return (0,0,0)
     if not (release/"desktop.py").exists() or version_at(release)<version_at(base): release=base
+    os.environ["EGC_DATA"]=str(data)
     os.environ["EGC_BASE"]=str(base)
     sys.path.insert(0,str(release))
     import desktop

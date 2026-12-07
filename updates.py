@@ -13,9 +13,9 @@ from multi import FileLock
 from common import DATA, VERSION, save
 from game import download,safe_path
 
-CHANNEL = 'public'
-REPOSITORY = 'ThalyssR/EGC-Launcher'
-ASSET = 'EGC-Launcher.zip'
+CHANNEL = 'dev'
+REPOSITORY = 'ThalyssR/EGC-Launcher-DEV'
+ASSET = 'EGC-Launcher-DEV.zip'
 
 MANIFEST = 'egc-release.json'
 CACHE_SECONDS = 60

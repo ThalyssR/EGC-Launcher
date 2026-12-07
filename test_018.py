@@ -66,5 +66,9 @@ class Test018(unittest.TestCase):
     a.api('download-pack',{'id':'test'});deadline=time.monotonic()+3
     while a.worker_active and time.monotonic()<deadline:time.sleep(.01)
     self.assertTrue(a.job.get('installed'));install.assert_called_once();verify.assert_not_called();launch.assert_not_called()
-    with self.assertRaisesRegex(ValueError,'Microsoft'):a.api('play',{'id':'test'})
+    proc=Mock();proc.poll.return_value=None;proc.wait.return_value=0
+    with patch.object(game,'launch_local',return_value=proc) as local,patch.object(desktop.memory,'effective',return_value=4),patch.object(desktop.voicebridge,'apply_devices'),patch.object(desktop.lifecycle,'bind_game',return_value=None):
+     a.api('play',{'id':'test'});deadline=time.monotonic()+3
+     while a.worker_active and time.monotonic()<deadline:time.sleep(.01)
+     self.assertEqual(a.job['phase'],'idle');local.assert_called_once_with(Path(tmp),'1.21.1',a.settings['profile'],4,slot=1);verify.assert_not_called();launch.assert_not_called()
 if __name__=='__main__':unittest.main()

@@ -1,5 +1,5 @@
 
-name: EGC Launcher CI
+name: EGC Launcher DEV CI
 
 on:
   push:
@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publicar_dev:
+        description: "Publicar release DEV no repositorio existente"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,7 +80,7 @@ jobs:
           $desktop = [Environment]::GetFolderPath('Desktop')
           $exe = Get-ChildItem "$desktop\EGC*.exe" | Select-Object -First 1
           if (!$exe) { throw "Executavel nao encontrado" }
-          Copy-Item $exe.FullName "dist/EGC-Launcher.exe"
+          Copy-Item $exe.FullName "dist/EGC-Launcher-DEV.exe"
           Copy-Item "$desktop\EGC*.zip" dist
 
           python gerar_release.py dist
@@ -85,24 +90,26 @@ jobs:
             "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256"
           }
 
+
       - name: Disponibilizar arquivos
         uses: actions/upload-artifact@v4
         with:
-          name: EGC-Launcher-Build
+          name: EGC-Launcher-DEV-Build
           path: dist/
           if-no-files-found: error
           retention-days: 30
 
+
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publicar_dev
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: EGC-Launcher-Build
+          name: EGC-Launcher-DEV-Build
           path: dist
       - name: Publicar nova versao sem sobrescrever releases
         env:
@@ -116,15 +123,5 @@ jobs:
             echo "Release $tag ja existe; nao sera sobrescrita."
             exit 0
           fi
-          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "EGC Launcher $version" --generate-notes --draft
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "EGC Launcher $version DEV" --generate-notes --draft
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-      - name: Notificar site (opcional)
-        env:
-          GH_TOKEN: ${{ secrets.EGC_SITE_DISPATCH_TOKEN }}
-        shell: bash
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo 'Site sincroniza pelo agendamento ou acionamento manual.'
-            exit 0
-          fi
-          gh api --method POST repos/ThalyssR/EGC-Site/dispatches -f event_type=egc-public-release

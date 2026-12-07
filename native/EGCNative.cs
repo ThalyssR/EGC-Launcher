@@ -17,13 +17,13 @@ internal sealed class EGCWindow : Form {
     EGCWindow(string[] a) {
         root = Path.GetFullPath(a[0]); slot = a[1]; parent = int.Parse(a[2]); initiallyHidden = a[3]=="hidden";
         if(initiallyHidden)Opacity=0;
-        Text = "EGC Launcher · ElGatoCarioca ["+slot+"-"+parent+"]";
+        Text = "EGC Launcher DEV · ElGatoCarioca ["+slot+"-"+parent+"]";
         StartPosition=FormStartPosition.CenterScreen; FormBorderStyle=FormBorderStyle.FixedDialog; SizeGripStyle=SizeGripStyle.Hide; MaximizeBox=false; MinimizeBox=true; AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(16,19,18); view.Dock=DockStyle.Fill; Controls.Add(view);
         try { Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         string preset="large"; try { preset=json.Deserialize<string>(File.ReadAllText(Path.Combine(Directory.GetParent(root).FullName,"window-preset.json"))); } catch { }
         ResizePreset(preset);
-        tray.Icon=Icon??SystemIcons.Application; tray.Text="EGC Launcher"; tray.Visible=true;
+        tray.Icon=Icon??SystemIcons.Application; tray.Text="EGC Launcher DEV"; tray.Visible=true;
         menu.BackColor=Color.FromArgb(28,39,30);menu.ForeColor=Color.FromArgb(218,241,201);menu.ShowImageMargin=false;menu.Padding=new Padding(6);
         menu.RenderMode=ToolStripRenderMode.Professional;menu.Renderer=new ToolStripProfessionalRenderer(new EGCColors());
         menu.Items.Add("Abrir launcher",null,delegate { ShowLauncher(); });

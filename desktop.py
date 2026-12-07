@@ -35,7 +35,7 @@ from common import DATA,ROOT,VERSION,address,https,pack,read,save
 from hub import Hub,JsonHandler
 
 BASE=Path(os.getenv("EGC_BASE",ROOT))
-PORT=37641
+PORT=37645
 ORIGIN=f"http://127.0.0.1:{PORT}"
 REDIRECT=ORIGIN+"/oauth/callback"
 
@@ -45,9 +45,9 @@ def startup(enabled):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
         if enabled:
             args=[sys.executable,str(BASE/"launcher.pyw"),"--startup"]
-            winreg.SetValueEx(key,"EGC Launcher",0,winreg.REG_SZ,subprocess.list2cmdline(args))
+            winreg.SetValueEx(key,"EGC Launcher DEV",0,winreg.REG_SZ,subprocess.list2cmdline(args))
         else:
-            try: winreg.DeleteValue(key,"EGC Launcher")
+            try: winreg.DeleteValue(key,"EGC Launcher DEV")
             except FileNotFoundError: pass
 
 def protect(value,decode=False):
@@ -114,7 +114,6 @@ class Desktop:
             self.settings['profiles']=[self.settings['profile']]
         legacy=DATA/'account.bin'
         active=self.settings.get('profile')
-        if active and active.get('mode')=='guest': self.settings['profile']=None; active=None
         if legacy.exists() and active and active['mode']=='microsoft':
             target=self.account_file(active); target.parent.mkdir(parents=True,exist_ok=True)
             if not target.exists(): legacy.replace(target)
@@ -263,9 +262,12 @@ class Desktop:
             item=next((pack(p) for p in self.talk("catalog",{}) if p["id"]==id),None)
             if not item or item["maintenance"]: raise ValueError("Esta instância está indisponível.")
             if world:
-                address(world);item["server"]=world
-            profile=self.game_profile(self.settings.get("profile"))
-            if not download_only and not profile: raise ValueError("Vincule uma conta Microsoft com Minecraft Java ao visitante em Gerenciar conta, uma única vez. Depois Jogar inicia diretamente.")
+                address(world)
+                item["server"]=world
+            active=self.settings.get("profile")
+            local_test=bool(active and active.get('mode')=='guest' and self.cfg.get('releaseChannel')=='dev')
+            profile=active if local_test else self.game_profile(active)
+            if not download_only and not profile: raise ValueError("Escolha um perfil para jogar em Gerenciar conta.")
             if not download_only and self.sessions and self.sessions.busy(self.profile_id(profile)): raise ValueError("A conta Minecraft vinculada está em uso em outra sessão.")
             ram=None if download_only else memory.effective(self.settings["ram"].get(id,item["ram"]))
             self.cancel_event.clear()
@@ -284,16 +286,19 @@ class Desktop:
                 if not download_only:
                     license_lock=multi.FileLock(DATA/'sessions'/('game-'+hashlib.sha256(self.profile_id(profile).encode()).hexdigest()+'.lock'))
                     if not license_lock.acquire(): raise ValueError("Esta conta Minecraft já está sendo usada para jogar.")
-                    self.report("Validando conta Minecraft",None)
-                    ms=game.engine().microsoft_account
-                    account_path=self.account_file(profile)
-                    if not account_path.exists(): raise ValueError("Sessão Microsoft indisponível. Reconecte a conta em Gerenciar conta.")
-                    sealed=account_path.read_bytes()
-                    account=ms.complete_refresh(self.cfg["microsoftClientId"],None,REDIRECT,protect(sealed,True).decode())
-                    if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada não corresponde ao perfil salvo.")
-                    account_path.write_bytes(protect(account["refresh_token"].encode()))
-                    token=account["access_token"]
-                    game.verify_entitlement(token,profile["uuid"])
+                    if local_test:
+                        self.report("Preparando perfil local de teste",None)
+                    else:
+                        self.report("Validando conta Minecraft",None)
+                        ms=game.engine().microsoft_account
+                        account_path=self.account_file(profile)
+                        if not account_path.exists(): raise ValueError("Sessão Microsoft indisponível. Reconecte a conta em Gerenciar conta.")
+                        sealed=account_path.read_bytes()
+                        account=ms.complete_refresh(self.cfg["microsoftClientId"],None,REDIRECT,protect(sealed,True).decode())
+                        if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada não corresponde ao perfil salvo.")
+                        account_path.write_bytes(protect(account["refresh_token"].encode()))
+                        token=account["access_token"]
+                        game.verify_entitlement(token,profile["uuid"])
                 self.report("Verificando arquivos da instância",None)
                 install_lock=multi.FileLock(DATA/'sessions'/'install.lock')
                 try:
@@ -315,7 +320,10 @@ class Desktop:
                     if self.exiting: return
                     self.report("Iniciando Minecraft",None)
                     voicebridge.apply_devices(folder,self.settings.get('audio',{}))
-                    self.process=game.launch(item,folder,version,profile,token,ram,slot=self.slot)
+                    if local_test:
+                        self.process=game.launch_local(folder,version,profile,ram,slot=self.slot)
+                    else:
+                        self.process=game.launch(item,folder,version,profile,token,ram,slot=self.slot)
                     try: self.game_job=lifecycle.bind_game(self.process)
                     except OSError:
                         self.process.terminate()
@@ -433,9 +441,7 @@ class Desktop:
             p=next((p for p in self.settings['profiles'] if self.profile_id(p)==d.get('id')),None)
             if not p: raise ValueError('Conta não encontrada.')
             if self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta já está em uso em outro EGC Launcher.')
-            if action=='account/select':
-                if p.get('mode')!='microsoft': raise ValueError('Use uma conta Microsoft na edição pública.')
-                self.switch(p)
+            if action=='account/select': self.switch(p)
             else:
                 if self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('Encerre o jogo antes de remover uma conta.')
                 if self.settings['profile'] and self.profile_id(self.settings['profile'])==self.profile_id(p): self.switch(None)
@@ -500,7 +506,13 @@ class Desktop:
             self.update_presence()
             return self.settings
         if action=="guest":
-            raise ValueError('Contas visitantes estão disponíveis apenas na edição DEV.')
+            if not re.fullmatch(r"[a-zA-Z0-9_]{3,16}",d.get("name","")): raise ValueError("Use um nick com 3 a 16 letras, números ou _.")
+            p={"mode":"guest","name":d["name"]}
+            if self.job['phase'] in ('install','starting','playing','updating'):raise ValueError('Encerre o jogo antes de trocar de conta.')
+            if self.sessions and self.sessions.busy(self.profile_id(p)):raise ValueError('Conta já em uso neste computador.')
+            result=self.social_auth(d.get('operation','login'),d,self.social_key(p))
+            p['name']=result['name'];self.switch(p);self.remember(p)
+            return result
         if action=="logout":
             self.switch(None)
             return {}
@@ -516,8 +528,10 @@ class Desktop:
             return {}
         if action.startswith("hub/"):
             name=action[4:]
-            if name not in ('sync','friend','unfriend','create','invite','join','decline','leave','signal','play','world','downloaded'):raise PermissionError('Operação indisponível.')
-            if name=='sync':d={**d,'game':self.job['phase']=='playing','telemetry':False}
+            if name.startswith(("admin/","plugin/")): raise PermissionError("Operação indisponível no launcher.")
+            if name=="sync":
+                d["game"]=self.job["phase"]=="playing"
+                d["telemetry"]=self.settings["telemetry"]
             return self.talk(name,d,self.identity())
         if action=="check-update":
             self.update=updates.latest(read(ROOT/"community.json",{}).get("releaseRepository",""))
@@ -574,7 +588,7 @@ def main():
     sessions=multi.Sessions(DATA)
     if not sessions.acquire(confirm_second): return
     try:
-        PORT=37641 if sessions.slot==1 else 37643
+        PORT=37645 if sessions.slot==1 else 37646
         ORIGIN=f'http://127.0.0.1:{PORT}'; REDIRECT=ORIGIN+'/oauth/callback'
         with sessions.transaction(): app=Desktop(sessions)
         run_session(app,sessions)
@@ -606,8 +620,8 @@ def start_shared_tray(sessions, executable):
         ready.unlink(missing_ok=True)
 
 def run_session(app,sessions):
-    cookie_name=f'egcSession{sessions.slot}'
-    title=f'EGC Launcher · ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
+    cookie_name=f'egcDevSession{sessions.slot}'
+    title=f'EGC Launcher DEV · ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
     cookie=secrets.token_urlsafe(32)
     entry=secrets.token_urlsafe(32)
     class Handler(JsonHandler):

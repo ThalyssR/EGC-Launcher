@@ -421,10 +421,33 @@ def launch(item,game,version,profile,token,ram,slot=1):
         raise PermissionError("É necessária uma sessão Minecraft válida.")
     verify_entitlement(token,profile["uuid"])
     options={"username":profile["name"],"uuid":profile["uuid"],"token":token,"gameDirectory":str(game),"jvmArguments":[f"-Xmx{ram}G","-Xms512M"],"launcherName":"EGC Launcher","launcherVersion":VERSION}
+    if item["server"]:
+        parts=item["minecraft"].split(".")
+        try: modern=tuple(int(n) for n in parts)>=(1,20)
+        except ValueError: modern=True
+        if modern: options["quickPlayMultiplayer"]=item["server"]
+        else: options["server"],port=address(item["server"]); options["port"]=str(port)
     command=mc.command.get_minecraft_command(version,str(DATA/("runtime" if slot==1 else "runtime-2")),options)
     out=game/"logs"
     out.mkdir(exist_ok=True)
     with (out/"egc-launch.log").open("wb") as log:
+        return start_java(command,game,log)
+
+def launch_local(game,version,profile,ram,slot=1):
+    """DEV local test profile. No Microsoft session or multiplayer quick-join."""
+    cfg=read(Path(__file__).resolve().parent/'community.json',{})
+    if cfg.get('releaseChannel')!='dev' or profile.get('mode')!='guest':
+        raise PermissionError('Perfil local disponível somente na edição DEV.')
+    name=profile.get('name','')
+    if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_]{3,16}',name):
+        raise ValueError('Nick local inválido.')
+    # This identity is local only; it does not claim a Microsoft or Mojang session.
+    local_id=uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:'+name).encode('utf-8')).digest(),version=3).hex
+    options={'username':name,'uuid':local_id,'token':'','gameDirectory':str(game),
+             'jvmArguments':[f'-Xmx{ram}G','-Xms512M'],'launcherName':'EGC Launcher DEV','launcherVersion':VERSION}
+    command=engine().command.get_minecraft_command(version,str(DATA/('runtime' if slot==1 else 'runtime-2')),options)
+    out=game/'logs';out.mkdir(exist_ok=True)
+    with (out/'egc-launch.log').open('wb') as log:
         return start_java(command,game,log)
 
 def varint(value):

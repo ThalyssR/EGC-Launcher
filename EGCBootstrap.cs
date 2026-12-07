@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 internal static class Bootstrap {
-  const string Edition="Public";
+  const string Edition="DEV";
   [STAThread] static void Main(string[] args){
     try {
       string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EGCLauncher-Binaries",Edition);

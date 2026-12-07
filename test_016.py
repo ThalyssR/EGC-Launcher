@@ -12,11 +12,11 @@ class Test016(unittest.TestCase):
   self.assertIsNone(a.game_profile({'mode':'guest','name':'Local'}))
   self.assertIs(a.game_profile({'mode':'guest','name':'Local','gameAccount':'microsoft:'+'a'*32}),ms)
   self.assertIs(a.game_profile(ms),ms)
- def test_linked_guest_calls_game_launch(self):
+ def test_microsoft_calls_game_launch(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);a=desktop.Desktop.__new__(desktop.Desktop)
    ms={'mode':'microsoft','uuid':'a'*32,'name':'LicensedPlayer'}
-   a.settings={'profile':{'mode':'guest','name':'Visitor','gameAccount':'microsoft:'+'a'*32},'profiles':[ms],'ram':{},'telemetry':False,'audio':{}}
+   a.settings={'profile':ms,'profiles':[ms],'ram':{},'telemetry':False,'audio':{}}
    a.sessions=None;a.slot=1;a.lock=threading.RLock();a.cancel_event=threading.Event();a.job={'phase':'idle'};a.worker_active=False;a.exiting=False;a.process=None;a.game_job=None
    item={'id':'pack','ram':4,'maintenance':False,'server':''};a.talk=Mock(return_value=[item]);a.set_overlay=Mock();a.cfg={'microsoftClientId':'test'}
    acct=root/'account.bin';acct.write_bytes(b'test');a.account_file=Mock(return_value=acct)

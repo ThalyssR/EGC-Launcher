@@ -86,7 +86,7 @@ try {try {$owns=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$own
  $icon=New-Object Windows.Forms.NotifyIcon
  $icon.Icon=[Drawing.SystemIcons]::Application
  if(Test-Path $IconFile){try{$icon.Icon=[Drawing.Icon]::ExtractAssociatedIcon($IconFile)}catch{}}
- $icon.Text='EGC Launcher';$icon.Visible=$true
+ $icon.Text='EGC Launcher DEV';$icon.Visible=$true
  $menu=New-Object Windows.Forms.ContextMenuStrip
  $menu.add_Opening({
   $menu.Items.Clear();$all=@(Sessions)

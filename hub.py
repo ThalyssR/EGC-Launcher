@@ -66,7 +66,123 @@ class Hub:
             if action == "editorial":
                 from editorial import feed
                 return feed(db)
-            raise PermissionError("Recursos sociais aguardam autorização Xbox.")
+            if action.startswith("plugin/"):
+                instance=slug(d["id"])
+                secret=os.getenv("EGC_PLUGIN_KEY_"+instance.upper().replace("-","_"),"")
+                if not secret or not hmac.compare_digest(digest(token),digest(secret)): raise PermissionError("Chave do plugin inválida.")
+                row=run("SELECT doc FROM packs WHERE id=?",(instance,)).fetchone()
+                if not row: raise ValueError("Instância desconhecida.")
+                item=json.loads(row[0])
+                if action=="plugin/publish":
+                    notes=str(d.get("log","")).strip()
+                    if notes and not item["log"].startswith(notes): item["log"]=(notes+"\n\n"+item["log"])[:16000]
+                    item.update(maintenance=bool(d.get("maintenance")),updated=time.strftime("%Y-%m-%d"))
+                    run("UPDATE packs SET doc=? WHERE id=?",(json.dumps(pack(item)),instance))
+                    return {"ok":True}
+                if action=='plugin/voice-routes':
+                    rows=run("SELECT b.player,b.uid,u.party,u.seen,u.voice FROM bindings b JOIN users u ON b.uid=u.id WHERE b.pack=?",(instance,)).fetchall()
+                    return {"pairs":duplicate_pairs(rows,now)}
+                player=str(d["player"])
+                if not re.fullmatch(r"[0-9a-fA-F-]{36}",player): raise ValueError("UUID inválido.")
+                if action=="plugin/link":
+                    row=run("SELECT uid FROM codes WHERE code=? AND expires>?",(digest(d["code"].upper()),now)).fetchone()
+                    if not row: raise ValueError("Código inválido ou expirado.")
+                    run("DELETE FROM codes WHERE uid=?",(row[0],))
+                    run("INSERT OR REPLACE INTO bindings VALUES(?,?,?)",(instance,player,row[0]))
+                    return {"ok":True}
+                member=run("SELECT u.id,u.party,u.seen FROM bindings b JOIN users u ON b.uid=u.id WHERE b.pack=? AND b.player=?",(instance,player)).fetchone()
+                if not member or not member["party"] or now-member["seen"]>90: return {"members":[]}
+                members=run("SELECT id,name FROM users WHERE party=?",(member["party"],)).fetchall()
+                if action=="plugin/join" and member["party"]==member["id"] and not item["maintenance"]:
+                    for m in members:
+                        if m["id"]!=member["id"]: run("INSERT INTO events(target,sender,kind,doc,created) VALUES(?,?,?,?,?)",(m["id"],member["id"],"play",json.dumps({"id":instance}),now))
+                return {"members":[m["name"] for m in members]}
+            if action.startswith("admin/"): raise PermissionError("Administração indisponível nesta API.")
+            if action == "register":
+                if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", d.get("name","")): raise ValueError("Use um nick de 3 a 16 letras, números ou _.")
+                key, uid = secrets.token_urlsafe(32), secrets.token_hex(6)
+                run("INSERT INTO users(id,token,name,seen) VALUES(?,?,?,?)",(uid,digest(key),d["name"],now))
+                return {"id":uid,"token":key}
+            me = run("SELECT * FROM users WHERE token=?",(digest(token),)).fetchone()
+            if not me: raise PermissionError("Perfil de comunidade inválido.")
+            uid, party = me["id"], me["party"]
+            if action == "link-code":
+                code=secrets.token_hex(5).upper()
+                run("DELETE FROM codes WHERE uid=? OR expires<?",(uid,now))
+                run("INSERT INTO codes VALUES(?,?,?)",(digest(code),uid,now+300))
+                return {"code":code}
+            def event(target,kind,data):
+                run("INSERT INTO events(target,sender,kind,doc,created) VALUES(?,?,?,?,?)",(target,uid,kind,json.dumps(data),now))
+            def leave():
+                if party == uid:
+                    run("UPDATE users SET party=NULL WHERE party=?",(uid,))
+                    run("DELETE FROM invites WHERE leader=?",(uid,))
+                else: run("UPDATE users SET party=NULL WHERE id=?",(uid,))
+            target = str(d.get("target",""))
+            if action == "sync":
+                session=str(d.get("session",""))[:64]
+                if session!=me["session"]:
+                    run("UPDATE users SET session=? WHERE id=?",(session,uid))
+                    run("DELETE FROM events WHERE kind='signal' AND (target=? OR sender=?)",(uid,uid))
+                voice=d.get('voice',{})
+                if not isinstance(voice,dict): voice={}
+                clean={k:voice.get(k) is True for k in ('mic','hearing')}
+                for k in ('connected','audible'):
+                    v=voice.get(k,[]); clean[k]=[i for i in v[:8] if isinstance(i,str) and re.fullmatch(r'[a-f0-9]{12}',i)] if isinstance(v,list) else []
+                run('UPDATE users SET voice=? WHERE id=?',(json.dumps(clean),uid))
+                elapsed = max(0,now-me["seen"]) if d.get("telemetry") is True and session==me["session"] and now-me["seen"]<=20 else 0
+                run("UPDATE users SET seen=?,launcher=launcher+?,call=call+?,game=game+? WHERE id=?",(now,elapsed,elapsed if party and d.get("call") else 0,elapsed if d.get("game") else 0,uid))
+                run("DELETE FROM events WHERE created<?",(now-120,))
+                run("DELETE FROM invites WHERE leader IN (SELECT id FROM users WHERE seen<?)",(now-90,))
+                run("UPDATE users SET party=NULL WHERE party IN (SELECT id FROM users WHERE id=party AND seen<?)",(now-90,))
+                run("UPDATE users SET party=NULL WHERE seen<?",(now-90,))
+                party = run("SELECT party FROM users WHERE id=?",(uid,)).fetchone()[0]
+                friends=[dict(r) for r in run("SELECT u.id,u.name,u.seen,f.accepted,f.b=? AS incoming FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE f.a=? OR f.b=?",(uid,uid,uid,uid))]
+                members=[dict(r) for r in run("SELECT id,name,session FROM users WHERE party=? ORDER BY name",(party,))] if party else []
+                invites=[dict(r) for r in run("SELECT id,name FROM invites JOIN users ON users.id=leader WHERE target=?",(uid,))]
+                events=[dict(r) for r in run("SELECT id,sender,kind,doc FROM events WHERE target=? AND id>? ORDER BY id LIMIT 100",(uid,int(d.get("cursor",0))))]
+                return {"id":uid,"friends":friends,"members":members,"party":party,"invites":invites,"events":events,"now":now,"turn":turn_credentials(uid,now)}
+            if action == "friend":
+                if target==uid or not run("SELECT 1 FROM users WHERE id=?",(target,)).fetchone(): raise ValueError("Código de amigo inválido.")
+                if run("SELECT 1 FROM friends WHERE a=? AND b=?",(target,uid)).fetchone():
+                    run("UPDATE friends SET accepted=1 WHERE a=? AND b=?",(target,uid))
+                else: run("INSERT OR IGNORE INTO friends(a,b) VALUES(?,?)",(uid,target))
+            elif action == "unfriend":
+                run("DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)",(uid,target,target,uid))
+                run("DELETE FROM invites WHERE (leader=? AND target=?) OR (leader=? AND target=?)",(uid,target,target,uid))
+            elif action == "create":
+                if party: raise ValueError("Você já está em uma party.")
+                run("UPDATE users SET party=id WHERE id=?",(uid,))
+            elif action == "invite":
+                if party!=uid or not run("SELECT 1 FROM friends WHERE accepted AND ((a=? AND b=?) OR (a=? AND b=?))",(uid,target,target,uid)).fetchone(): raise ValueError("Convide um amigo como líder da party.")
+                run("INSERT OR IGNORE INTO invites VALUES(?,?)",(target,uid))
+            elif action == "join":
+                if not run("SELECT 1 FROM invites JOIN users ON users.id=leader WHERE target=? AND leader=? AND users.party=leader",(uid,target)).fetchone(): raise ValueError("Convite expirado.")
+                if run("SELECT COUNT(*) FROM users WHERE party=?",(target,)).fetchone()[0]>=8: raise ValueError("A party está cheia.")
+                leave()
+                run("UPDATE users SET party=? WHERE id=?",(target,uid))
+                run("DELETE FROM invites WHERE target=?",(uid,))
+            elif action == "decline": run("DELETE FROM invites WHERE target=? AND leader=?",(uid,target))
+            elif action == "leave": leave()
+            elif action == "signal":
+                if not party or not run("SELECT 1 FROM users WHERE id=? AND party=?",(target,party)).fetchone(): raise PermissionError("Jogador fora da party.")
+                event(target,"signal",d["signal"])
+            elif action == "play":
+                obj=next((p for p in catalog() if p["id"]==d["id"]),None)
+                if party!=uid or not obj or obj["maintenance"]: raise ValueError("Instância ou líder indisponível.")
+                for row in run("SELECT id FROM users WHERE party=? AND id!=?",(uid,uid)).fetchall(): event(row[0],"play",{"id":obj["id"]})
+            elif action == "world":
+                if party!=uid: raise PermissionError("Somente o líder pode convidar para um mundo.")
+                item=next((p for p in catalog() if p["id"]==d["id"]),None)
+                if not item or item["maintenance"]: raise ValueError("Instância indisponível.")
+                address(d["address"])
+                for row in run("SELECT id FROM users WHERE party=? AND id!=?",(uid,uid)).fetchall():
+                    event(row[0],"world",{"id":item["id"],"address":d["address"]})
+            elif action == "downloaded":
+                if not run("SELECT 1 FROM packs WHERE id=?",(d["id"],)).fetchone(): raise ValueError("Instância desconhecida.")
+                run("INSERT INTO downloads VALUES(?,1) ON CONFLICT(pack) DO UPDATE SET total=total+1",(d["id"],))
+            else: raise ValueError("Operação desconhecida.")
+            return {"ok":True}
 
 
 class JsonHandler(BaseHTTPRequestHandler):

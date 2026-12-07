@@ -33,9 +33,9 @@ try {
   $versionLine = Select-String -Path (Join-Path $PSScriptRoot 'common.py') -Pattern '^VERSION\s*=\s*"(\d+\.\d+\.\d+)"'
   if (!$versionLine) { throw 'VERSION invalida em common.py' }
   $version = $versionLine.Matches[0].Groups[1].Value
-  $out=Join-Path ([Environment]::GetFolderPath('Desktop')) "EGC Launcher $version.exe"
+  $out=Join-Path ([Environment]::GetFolderPath('Desktop')) "EGC Launcher $version DEV.exe"
   if (Test-Path $out) { throw "Ja existe $out. Renomeie o arquivo anterior antes de compilar novamente." }
-  $update=Join-Path ([Environment]::GetFolderPath('Desktop')) 'EGC-Launcher.zip'
+  $update=Join-Path ([Environment]::GetFolderPath('Desktop')) 'EGC-Launcher-DEV.zip'
   $exe=Join-Path $work 'launcher.exe'
   $ico=Join-Path $PSScriptRoot 'web\app.ico'
   & $csc /nologo /target:winexe /platform:x64 "/win32manifest:$PSScriptRoot\asInvoker.manifest" /optimize+ "/out:$exe" "/win32icon:$ico" "/resource:$payload,EGCPayload" /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $PSScriptRoot 'EGCBootstrap.cs')
