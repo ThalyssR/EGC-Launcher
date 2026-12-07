@@ -22,10 +22,10 @@ class Test016(unittest.TestCase):
    acct=root/'account.bin';acct.write_bytes(b'test');a.account_file=Mock(return_value=acct)
    mc=Mock();mc.microsoft_account.complete_refresh.return_value={'id':ms['uuid'],'access_token':'valid-test-token','refresh_token':'new-token'}
    proc=Mock();proc.poll.return_value=None;proc.wait.return_value=0
-   with patch.object(desktop,'DATA',root),patch.object(desktop,'pack',side_effect=lambda p:p),patch.object(desktop,'protect',side_effect=lambda b,*args:b),patch.object(desktop.memory,'effective',return_value=4),patch.object(game,'engine',return_value=mc),patch.object(game,'install',return_value=(root,'1.21.1',False)),patch.object(game,'verify_entitlement') as verify,patch.object(game,'launch',return_value=proc) as launch,patch.object(desktop.voicebridge,'apply_devices'),patch.object(desktop.lifecycle,'bind_game',return_value=None):
+   with patch.object(desktop,'DATA',root),patch.object(desktop,'pack',side_effect=lambda p:p),patch.object(desktop,'protect',side_effect=lambda b,*args:b),patch.object(desktop.memory,'effective',return_value=4),patch.object(game,'engine',return_value=mc),patch.object(game,'install',return_value=(root,'1.21.1',False)),patch.object(game,'verify_entitlement') as verify,patch.object(game,'start_java',return_value=proc) as spawn,patch.object(game,'DATA',root),patch.object(desktop.voicebridge,'apply_devices'),patch.object(desktop.lifecycle,'bind_game',return_value=None):
     a.start('pack');deadline=time.monotonic()+3
     while a.worker_active and time.monotonic()<deadline:time.sleep(.01)
-    self.assertFalse(a.worker_active);self.assertEqual(a.job['phase'],'idle');verify.assert_called_once_with('valid-test-token',ms['uuid']);launch.assert_called_once_with(item,root,'1.21.1',ms,'valid-test-token',4,slot=1)
+    self.assertFalse(a.worker_active);self.assertEqual(a.job['phase'],'idle');verify.assert_called_once_with('valid-test-token',ms['uuid']);spawn.assert_called_once();self.assertEqual(mc.command.get_minecraft_command.call_args.args[2]['uuid'],ms['uuid'])
  def test_cancel(self):
   a=desktop.Desktop.__new__(desktop.Desktop);a.lock=threading.RLock();a.cancel_event=threading.Event();a.job={'phase':'install'};a.process=None
   a.cancel();self.assertTrue(a.cancel_event.is_set());self.assertTrue(a.job['canceling'])

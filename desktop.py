@@ -35,7 +35,7 @@ from common import DATA,ROOT,VERSION,address,https,pack,read,save
 from hub import Hub,JsonHandler
 
 BASE=Path(os.getenv("EGC_BASE",ROOT))
-PORT=37645
+PORT=37643
 ORIGIN=f"http://127.0.0.1:{PORT}"
 REDIRECT=ORIGIN+"/oauth/callback"
 
@@ -45,9 +45,9 @@ def startup(enabled):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
         if enabled:
             args=[sys.executable,str(BASE/"launcher.pyw"),"--startup"]
-            winreg.SetValueEx(key,"EGC Launcher DEV",0,winreg.REG_SZ,subprocess.list2cmdline(args))
+            winreg.SetValueEx(key,"EGC Launcher",0,winreg.REG_SZ,subprocess.list2cmdline(args))
         else:
-            try: winreg.DeleteValue(key,"EGC Launcher DEV")
+            try: winreg.DeleteValue(key,"EGC Launcher")
             except FileNotFoundError: pass
 
 def protect(value,decode=False):
@@ -216,7 +216,6 @@ class Desktop:
         except Exception: pass
     def social_key(self,profile=None):
         p=profile or self.settings.get('profile')
-        if self.cfg.get('releaseChannel')=='public':return 'public:'+str(self.slot)
         return self.profile_id(p) if p else 'no-profile'
     def social_file(self,key):
         return DATA/'social-v21'/(hashlib.sha256((self.remote+'|'+key).encode()).hexdigest()+'.bin')
@@ -236,8 +235,9 @@ class Desktop:
         return record['token']
     def social_auth(self,action,d,key=None):
         if action not in ('login','register','recover'):raise ValueError('Operação inválida.')
+        account_key=key or self.social_key()
         result=self.talk(action,{k:d.get(k,'') for k in ('name','pin','recovery')})
-        path=self.social_file(key or self.social_key());path.parent.mkdir(parents=True,exist_ok=True)
+        path=self.social_file(account_key);path.parent.mkdir(parents=True,exist_ok=True)
         temp=path.with_name('.'+secrets.token_hex(8)+'.tmp');temp.write_bytes(protect(json.dumps({k:result[k] for k in ('id','name','token')}).encode()));os.replace(temp,path)
         return {k:result[k] for k in ('id','name','recovery') if k in result}
     def report(self,label,progress):
@@ -298,7 +298,6 @@ class Desktop:
                         if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada não corresponde ao perfil salvo.")
                         account_path.write_bytes(protect(account["refresh_token"].encode()))
                         token=account["access_token"]
-                        game.verify_entitlement(token,profile["uuid"])
                 self.report("Verificando arquivos da instância",None)
                 install_lock=multi.FileLock(DATA/'sessions'/'install.lock')
                 try:
@@ -421,7 +420,8 @@ class Desktop:
             if self.job.get('stopping') and time.monotonic()-getattr(self,'stop_at',0)>15:
                 self.job={**self.job,'stopping':False,'text':'Minecraft continua aberto. Feche pelo menu do jogo ou tente Parar novamente.'};self.stop_requested=False
             self.update_presence()
-            return {"memory":memory.info(),"settings":self.settings,"version":VERSION,"job":self.job,"update":self.update and self.update["version"],"discord":self.cfg.get("discord",""),"ice":self.cfg.get("iceServers",[]),"local":not self.remote,"catalogOrigin":self.remote or "Hub local","startup":"--startup" in sys.argv,"oauthRevision":self.oauth_revision,"slot":self.slot,"socialSaved":self.social_file(self.social_key()).exists()}
+            social=self.social_record() or {}
+            return {"memory":memory.info(),"settings":self.settings,"version":VERSION,"job":self.job,"update":self.update and self.update["version"],"discord":self.cfg.get("discord",""),"ice":self.cfg.get("iceServers",[]),"local":not self.remote,"catalogOrigin":self.remote or "Hub local","startup":"--startup" in sys.argv,"oauthRevision":self.oauth_revision,"slot":self.slot,"socialSaved":bool(social),"socialId":social.get("id",""),"channel":self.cfg.get("releaseChannel")}
         if action=='exit':
             self.exit()
             return {}
@@ -450,8 +450,7 @@ class Desktop:
                 if self.sessions: self.secrets=read(DATA/'community-profiles.json',{})
                 key='|'.join([self.remote,p['mode'],p.get('uuid') or p['name'].lower()]); self.secrets.pop(key,None)
                 save(DATA/'community-profiles.json',self.secrets)
-                if self.cfg.get('releaseChannel')=='dev':
-                    self.social_file(self.social_key(p)).unlink(missing_ok=True)
+                self.social_file(self.social_key(p)).unlink(missing_ok=True)
                 self.persist(('profiles','profile'))
             return self.settings
         if action=="catalog":
@@ -529,6 +528,8 @@ class Desktop:
         if action.startswith("hub/"):
             name=action[4:]
             if name.startswith(("admin/","plugin/")): raise PermissionError("Operação indisponível no launcher.")
+            if name=="friend":
+                d={**d,"target":str(d.get("target","")).strip().lower()}
             if name=="sync":
                 d["game"]=self.job["phase"]=="playing"
                 d["telemetry"]=self.settings["telemetry"]
@@ -588,7 +589,7 @@ def main():
     sessions=multi.Sessions(DATA)
     if not sessions.acquire(confirm_second): return
     try:
-        PORT=37645 if sessions.slot==1 else 37646
+        PORT=37643 if sessions.slot==1 else 37644
         ORIGIN=f'http://127.0.0.1:{PORT}'; REDIRECT=ORIGIN+'/oauth/callback'
         with sessions.transaction(): app=Desktop(sessions)
         run_session(app,sessions)
@@ -620,8 +621,8 @@ def start_shared_tray(sessions, executable):
         ready.unlink(missing_ok=True)
 
 def run_session(app,sessions):
-    cookie_name=f'egcDevSession{sessions.slot}'
-    title=f'EGC Launcher DEV · ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
+    cookie_name=f'egcSession{sessions.slot}'
+    title=f'EGC Launcher · ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
     cookie=secrets.token_urlsafe(32)
     entry=secrets.token_urlsafe(32)
     class Handler(JsonHandler):

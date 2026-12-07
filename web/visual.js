@@ -13,6 +13,11 @@ const icons={
  mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>',
  discord:'<path fill="currentColor" stroke="none" d="M19.7 5.2a18 18 0 0 0-4.5-1.4l-.6 1.1a16 16 0 0 0-5.2 0l-.6-1.1a18 18 0 0 0-4.5 1.4A20 20 0 0 0 1 17.8a18 18 0 0 0 5.6 2.8l1.2-1.8-1.7-.8.4-.3a14 14 0 0 0 11 0l.4.3-1.7.8 1.2 1.8a18 18 0 0 0 5.6-2.8 20 20 0 0 0-3.3-12.6ZM8.1 15.3c-1.1 0-1.9-1-1.9-2.3s.8-2.3 1.9-2.3 1.9 1 1.9 2.3-.8 2.3-1.9 2.3Zm7.8 0c-1.1 0-1.9-1-1.9-2.3s.8-2.3 1.9-2.3 1.9 1 1.9 2.3-.8 2.3-1.9 2.3Z"/>'};
 Object.assign(icons,{
+ home:'<path d="M3 10 12 3l9 7v10h-6v-6H9v6H3z"/><path d="M9 9h6"/>',
+ play:'<path fill="currentColor" stroke="none" d="M5 3h3v2h3v2h3v2h3v2h3v2h-3v2h-3v2h-3v2H8v2H5z"/>',
+ stop:'<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>',
+ repair:'<path d="M20 4a6 6 0 0 1-7 8l-7 8-3-3 8-7a6 6 0 0 1 8-7l-4 4 2 2z"/>',
+ users:'<path d="M4 4h7v7H4zM2 21v-4l3-3h5l3 3v4M14 5h5v6h-4m1 3h3l3 3v4"/>',
  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/>',
  addUser:'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m4-13v8m-4-4h8"/>',
  micOff:'<path d="M9 9v3a3 3 0 0 0 5 2M9 5a3 3 0 0 1 6 0v5M5 10v2a7 7 0 0 0 12 5m2-7v2M12 19v3m-4 0h8M3 3l18 18"/>',
@@ -139,11 +144,16 @@ const egcAvatar=(()=>{
   if(aiming){
    const x=hand[0],y=hand[1],k=scale, direction=Math.atan2(shot.target.y-handScreen.y,shot.target.x-handScreen.x);
    c.save();c.translate(x,y);c.rotate(direction);c.imageSmoothingEnabled=false;
-   const stage=age<310?Math.min(2,Math.floor(age/100)):0;
-   const sprite=shot.textured?item(age<310?'bow_pulling_'+stage:'bow'):null;
+   const stage=Math.min(2,Math.floor(age/100));
+   const sprite=item(age<310?'bow_pulling_'+stage:'bow');
    if(sprite&&readyItem(sprite)){
-    // Sprite arrow points toward upper right. Rotate that axis to the target and anchor the grip.
-    c.rotate(Math.PI/4);c.drawImage(sprite,-k*3.7,-k*6.8,k*10,k*10);
+    // The drawn arrow points upper-left in the vanilla item texture.
+    // Reflect the sprite for a left-facing shot so the grip stays upright.
+    const left=Math.cos(direction)<0;
+    if(left){c.rotate(Math.PI);c.scale(-1,1);}
+    c.rotate(3*Math.PI/4);
+    const unit=k*.86;
+    c.drawImage(sprite,-5.5*unit,-6.5*unit,16*unit,16*unit);
    }else{
     // Fallback bow: convex limb toward the target, string pulled away.
     c.lineJoin='miter';c.lineCap='square';c.strokeStyle='#37251b';c.lineWidth=k*.95;c.beginPath();c.moveTo(-k*.5,-k*4);c.lineTo(k*1.3,-k*2.8);c.lineTo(k*2,0);c.lineTo(k*1.3,k*2.8);c.lineTo(-k*.5,k*4);c.stroke();c.strokeStyle='#ae7841';c.lineWidth=k*.5;c.stroke();c.strokeStyle='#e2dac6';c.lineWidth=Math.max(1,k*.18);c.beginPath();c.moveTo(-k*.5,-k*4);c.lineTo(-k*(.5+draw*1.7),0);c.lineTo(-k*.5,k*4);c.stroke();
@@ -187,7 +197,7 @@ const egcAvatar=(()=>{
  async function shoot(button){
   if(!visible()||reduced.matches||!button.getClientRects().length)return Promise.resolve();
   const r=button.getBoundingClientRect(),fx=.18+Math.random()*.7,fy=.22+Math.random()*.56,target={x:r.left+r.width*fx,y:r.top+r.height*fy};look(target.x,target.y);
-  preload();await Promise.race([Promise.all(['bow','bow_pulling_0','bow_pulling_1','bow_pulling_2'].map(name=>item(name).decode().catch(()=>{}))),new Promise(r=>setTimeout(r,300))]);if(!visible()||!button.isConnected)return;const shot={start:performance.now(),origin:null,target,textured:['bow','bow_pulling_0','bow_pulling_1','bow_pulling_2'].every(name=>readyItem(item(name)))};state.shot=shot;wake();window.egcPrimeArrowAudio?.();
+  clearArrow();preload();const shot={start:performance.now(),origin:null,target};state.shot=shot;wake();window.egcPrimeArrowAudio?.();
   return new Promise(resolve=>{
    // Action is never dependent on a successful render or audio playback.
    const end=setTimeout(resolve,710);
@@ -200,7 +210,7 @@ const egcAvatar=(()=>{
      const p=clamp((t-t0)/duration,0,1),b=button.getBoundingClientRect(),x1=b.left+b.width*fx,y1=b.top+b.height*fy;
      const x=from.x+(x1-from.x)*p,y=from.y+(y1-from.y)*p-4*arc*p*(1-p),a=Math.atan2(y1-from.y-4*arc*(1-2*p),x1-from.x);
      place(arrow,x,y,a);if(p<1){requestAnimationFrame(flight);return;}
-     arrow.classList.add('stuck');stuck.push({button,a,arrow,fx,fy});state.arrow=null;if(stuck.length>12)stuck.shift().arrow.remove();window.egcArrowSound?.('hit');clearTimeout(end);resolve();
+     arrow.classList.add('stuck');stuck.push({button,a,arrow,fx,fy});state.arrow=null;window.egcArrowSound?.('hit');clearTimeout(end);resolve();
     }requestAnimationFrame(flight);
    },310);
   });

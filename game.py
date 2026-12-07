@@ -308,6 +308,18 @@ def instance_status(item,slot=1):
         return True,old.get("signature")!=instance_signature(item)
     except (ValueError,OSError,AttributeError): return False,False
 
+def runtime_ready(mc, runtime, version):
+    """Build the installed classpath locally before deciding to run the installer."""
+    try:
+        command = mc.command.get_minecraft_command(version, str(runtime), {})
+        jars = command[command.index("-cp") + 1].split(os.pathsep)
+        index = command[command.index("--assetIndex") + 1]
+        return (Path(command[0]).is_file()
+                and (runtime / "assets" / "indexes" / (index + ".json")).is_file()
+                and all(Path(jar).is_file() for jar in jars))
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return False
+
 def install(item,report,slot=1,repair=False):
     mc=engine()
     base=DATA/("instances" if slot==1 else "instances-2")/slug(item["id"])
@@ -317,7 +329,10 @@ def install(item,report,slot=1,repair=False):
     if backup.exists() and not game.exists(): backup.rename(game)
     old=read(game/"egc-instance.json",{})
     signature=instance_signature(item)
-    if not repair and isinstance(old,dict) and old.get("signature")==signature and isinstance(old.get("version"),str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,180}",old["version"]) and (runtime_dir/"versions"/old["version"]/(old["version"]+".json")).is_file():
+    if not repair and isinstance(old,dict) and old.get("signature")==signature and isinstance(old.get("version"),str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,180}",old["version"]) and (runtime_dir/"versions"/old["version"]/(old["version"]+".json")).is_file() and all((game/managed(rel)).is_file() for rel in old.get("managed",[]) if rel.startswith("mods/") and rel.endswith(".jar")):
+        if runtime_ready(mc,runtime_dir,old["version"]):
+            report("Instância pronta",100)
+            return game,old["version"],False
         report("Verificando arquivos compartilhados do Minecraft",None)
         try:
             mc.install.install_minecraft_version(old["version"],str(runtime_dir),callback={"setStatus":lambda msg:report(str(msg),None)})

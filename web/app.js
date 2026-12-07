@@ -26,19 +26,23 @@ const voice=new PartyVoice(api,msg=>notice(msg,'Party'));
 function voiceButton(id,key,label,off){const el=$(id);el.querySelector('i').innerHTML=icon(key);el.title=label;el.setAttribute('aria-label',label);el.setAttribute('aria-pressed',String(!off));el.classList.toggle('off',off)}
 voice.changed=()=>{voiceButton('mic',voice.source?'mic':'micOff',voice.source?'Mutar microfone':'Ligar microfone',!voice.source);voiceButton('sound',voice.hearing?'headphones':'headphonesOff',voice.hearing?'Silenciar áudio':'Ligar áudio',!voice.hearing);$('voiceStatus').textContent=voice.source?(voice.hearing?'Microfone ligado':'Áudio silenciado'):'Microfone desligado'};
 function setSocialOpen(open){$('socialPanel').hidden=!open;document.body.classList.toggle('socialCollapsed',!open);$('socialToggle').setAttribute('aria-expanded',String(open))}
-$('socialToggle').onclick=()=>setSocialOpen($('socialPanel').hidden);$('socialClose').onclick=()=>setSocialOpen(false);setSocialOpen(false);
-function socialConnection(connected,message){$('socialConnection').textContent=message;$('socialConnection').classList.toggle('connected',connected);$('copyFriend').disabled=!connected;$('friendTarget').disabled=!connected;$('addFriend').disabled=!connected;}
-function resetSocial(){social=null;socialMarkup='';$('friendCode').textContent='Conecte sua conta';$('copyFriend').removeAttribute('data-act');$('copyFriend').removeAttribute('data-target');$('friends').innerHTML='<p class="socialEmpty">Seus amigos aparecerão aqui.</p>';$('party').innerHTML='<p class="socialEmpty">Entre na sua conta para criar uma party.</p>';$('friendCount').textContent='0 online';$('partyCount').textContent='—';$('partyControls').hidden=true;socialConnection(false,'Conta não conectada');}
+$('socialToggle').onclick=()=>{
+ const opening=$('socialPanel').hidden;setSocialOpen(opening);
+ if(opening&&state?.settings.profile?.mode==='microsoft'&&!state.socialSaved)communityDialog()
+};$('socialClose').onclick=()=>setSocialOpen(false);setSocialOpen(false);
+function socialConnection(connected,message){$('socialConnection').textContent=tr(message);$('socialConnection').classList.toggle('connected',connected);$('copyFriend').disabled=!connected;$('friendTarget').disabled=!connected;$('addFriend').disabled=!connected;}
+let socialRevision=0;
+function resetSocial(){if(window.egcPresenceToast)window.chrome?.webview?.postMessage({kind:'clear-friend-notices'});socialRevision++;social=null;socialMarkup='';$('friendCode').textContent='Conecte sua conta';$('copyFriend').removeAttribute('data-act');$('copyFriend').removeAttribute('data-target');$('friends').innerHTML='<p class="socialEmpty">Seus amigos aparecerão aqui.</p>';$('party').innerHTML='<p class="socialEmpty">Entre na sua conta para criar uma party.</p>';$('friendCount').textContent='0 online';$('partyCount').textContent='—';$('partyControls').hidden=true;document.querySelectorAll('.friendToast').forEach(e=>e.remove());socialConnection(false,'Conta não conectada');}
 $('socialLogin').onclick=()=>communityDialog();
-function authFields(nick=''){return '<label>Nick EGC<input id="egcNick" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocomplete="nickname" value="'+esc(nick)+'" '+(nick?'readonly':'')+'></label><label>PIN (4 dígitos)<input id="egcPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"></label><label>Operação<select id="egcOperation"><option value="login">Entrar em conta existente</option><option value="register">Criar nova conta</option><option value="recover">Recuperar conta e definir novo PIN</option></select></label><label id="recoveryRow" hidden>Código de recuperação<input id="egcRecovery" autocomplete="off" maxlength="32"></label>'}
+function authFields(nick='',locked=false){return '<label>Nick EGC<input id="egcNick" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocomplete="nickname" value="'+esc(nick)+'" '+(locked?'readonly':'')+'></label><label>PIN (4 dígitos)<input id="egcPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"></label><label>Operação<select id="egcOperation"><option value="login">Entrar em conta existente</option><option value="register">Criar nova conta</option><option value="recover">Recuperar conta e definir novo PIN</option></select></label><label id="recoveryRow" hidden>Código de recuperação<input id="egcRecovery" autocomplete="off" maxlength="32"></label>'}
 function authData(){return {name:$('egcNick').value.trim(),pin:$('egcPin').value,operation:$('egcOperation').value,recovery:$('egcRecovery').value.trim()}}
 function bindRecovery(){$('egcOperation').onchange=()=>{$('recoveryRow').hidden=$('egcOperation').value!=='recover'}}
 function recoveryNotice(result){if(result.recovery){dialog('<h2>Guarde seu código de recuperação</h2><p>Este código é exibido apenas agora. Guarde em local seguro. Não compartilhe.</p><pre style="user-select:all">'+esc(result.recovery)+'</pre><button class="primary" id="recoveryDone">Entendi</button>');$('recoveryDone').onclick=close}else close()}
-function communityDialog(){const p=state?.settings.profile;dialog('<h2>Conta da comunidade EGC</h2><p>Identidade social independente da conta Minecraft. Use o mesmo nick EGC e PIN nas duas edições.</p><form id="egcAuth">'+authFields(p?.mode==='guest'?p.name:'')+'<button class="primary">Continuar</button></form>'+(state?.socialSaved?'<button class="secondary" id="egcLogout">Desconectar este dispositivo</button>':''));bindRecovery();$('egcAuth').onsubmit=action(async e=>{e.preventDefault();const d=authData();const result=await api('community/'+d.operation,d);$('egcPin').value='';state=await api('state');sessionStorage.removeItem('cursor:'+profileKey);await voice.sync({id:'',members:[],party:null},[]);resetSocial();recoveryNotice(result);await tick()});if($('egcLogout'))$('egcLogout').onclick=action(async()=>{await api('community/logout');state=await api('state');resetSocial();close();await tick()})}
+function communityDialog(){const p=state?.settings.profile;dialog('<h2>Ativar amigos e party</h2><p>Conecte seu perfil ao hub da EGC. Se já adicionou amigos na outra edição, entre com o mesmo nick EGC e PIN. Na primeira vez, escolha Criar nova conta.</p><form id="egcAuth">'+authFields(p?.name||'',p?.mode==='guest')+'<button class="primary">Continuar</button></form>'+(state?.socialSaved?'<button class="secondary" id="egcLogout">Desconectar este dispositivo</button>':''));bindRecovery();$('egcAuth').onsubmit=action(async e=>{e.preventDefault();const d=authData();const result=await api('community/'+d.operation,d);$('egcPin').value='';state=await api('state');socialRevision++;await voice.sync({id:'',members:[],party:null},[]);resetSocial();recoveryNotice(result);await tick()});if($('egcLogout'))$('egcLogout').onclick=action(async()=>{await api('community/logout');state=await api('state');resetSocial();close();await tick()})}
 
 function drawProfile(){
  const p=state.settings.profile,key=JSON.stringify(p);if(profileKey===key)return;
- profileKey=key;resetSocial();$('socialName').textContent=p?.name||tr('Visitante');$('socialLogin').hidden=false; $('socialLogin').textContent='Conta EGC / PIN';
+ profileKey=key;resetSocial();$('socialName').textContent=p?.name||tr('Visitante');$('socialLogin').hidden=false; $('socialLogin').textContent=state.socialSaved?tr('Gerenciar conta EGC'):tr('Ativar amigos e party');
  if(state.socialSaved)socialConnection(false,'Conectando ao hub…');
  $('nickname').textContent=p?.name||tr('Visitante');$('accountType').textContent=tr(p?(p.mode==='guest'?'Conta visitante':'Conta Microsoft'):'Escolha sua conta');$('account').innerHTML=tr(p?'Gerenciar conta':'Entrar no launcher')+' <span>→</span>';
  faceCanvas($('socialFace'),defaultSkin);drawPlayer($('avatar'),defaultSkin);
@@ -48,6 +52,8 @@ function drawProfile(){
 function ram(){const p=current();return p?Math.min(state.memory?.max||0,Math.max(2,state.settings.ram[p.id]||p.ram)):0}
 function drawPacks(){
  if(!current())selected=packs[0]?.id;
+ const featured=current(), shortcut=$('homePack');shortcut.hidden=!featured;
+ if(featured){shortcut.dataset.pack=featured.id;shortcut.querySelector('span').textContent=(language==='en'?'Open ':'Abrir ')+featured.name;}
  $('packs').innerHTML=packs.map(p=>'<button class="packBtn '+(p.id===selected&&view==='instance'?'active':'')+'" data-pack="'+esc(p.id)+'"><img class="packIcon" alt="" src="'+esc(p.iconUrl||'block.svg')+'">'+esc(p.sideName||p.name)+'</button>').join('');
  $('packs').querySelectorAll('img').forEach(im=>im.onerror=()=>{im.onerror=null;im.src='block.svg'});
  if(window.communityRenderPacks)window.communityRenderPacks();
@@ -61,8 +67,8 @@ async function status(){const p=current();if(!p)return;lastPing=Date.now();let d
 function drawJob(){
  const j=state.job,p=current(),busy=['install','starting','playing','updating','restart'].includes(j.phase),cancelable=['install','starting'].includes(j.phase)&&!j.canceling,stoppable=j.phase==='playing'&&j.pack===p?.id&&!j.stopping;
  $('play').disabled=!cancelable&&!stoppable&&(!p||!!p.maintenance||p.serverStatus==='maintenance'||busy);$('repairPack').disabled=busy||!p||!p.installed||p.maintenance||p.serverStatus==='maintenance';$('play').classList.toggle('cancelGame',cancelable||stoppable);
- const oldLabel=$('play').querySelector('span').textContent; $('play').querySelector('span').textContent=tr(j.stopping?'Encerrando…':j.canceling?'Cancelando…':cancelable?'Cancelar':p?.maintenance||p?.serverStatus==='maintenance'?'Em manutenção':j.phase==='playing'?(stoppable?'Parar':'Em jogo'):p?.needsUpdate?'Atualizar instância':p?.installed?'Jogar':'Baixar instância');
- if(cancelable && oldLabel!==$('play').querySelector('span').textContent)egcAvatar.clearArrow(true);
+ $('play').querySelector('span').textContent=tr(j.stopping?'Encerrando…':j.canceling?'Cancelando…':cancelable?'Cancelar':p?.maintenance||p?.serverStatus==='maintenance'?'Em manutenção':j.phase==='playing'?(stoppable?'Parar':'Em jogo'):p?.needsUpdate?'Atualizar instância':p?.installed?'Jogar':'Baixar instância');
+ $('play').querySelector('i').innerHTML=icon(cancelable||stoppable?'stop':'play');
  $('progressBox').hidden=!['install','starting','playing','error'].includes(j.phase);$('progressBox').classList.toggle('downloading',['install','starting'].includes(j.phase));$('progressBox').classList.toggle('failed',j.phase==='error');$('progressText').textContent=tr(j.text);$('progressValue').textContent=j.phase==='error'||j.percent==null?'':Math.round(j.percent)+'%';if(j.percent==null)$('bar').removeAttribute('value');else $('bar').value=j.percent;
  if(lastJob!==j.phase||(j.installed&&j.pack&&lastCompletedJob!==j.pack)){if(j.phase==='install'){lastCompletedJob=null;notice(j.repair?'Verificando e restaurando arquivos.':tr('Preparando os arquivos da instância.'),j.repair?'Reparo iniciado':tr('Instalação iniciada'));}if(j.phase==='starting'&&lastJob!== 'starting')notice('Preparando Minecraft…','Jogo iniciando');if(j.phase==='idle'&&j.installed){lastCompletedJob=j.pack;egcAvatar.reloadItems?.();const installed=packs.find(x=>x.id===j.pack);if(installed){installed.installed=true;installed.needsUpdate=false}lastCatalog=0;notice(j.repair?'Instância reparada.':tr('Instância instalada.'),j.repair?'Reparo concluído':tr('Download concluído'));lastJob=j.phase;drawPacks();return}if(j.phase==='playing')notice('Minecraft em execução.','Jogo iniciado');if(j.phase==='error')fail(Error(j.text));lastJob=j.phase}
  if(j.phase==='updating'||j.phase==='restart'){$('splash').hidden=false;$('splashText').textContent=j.text;$('splashBar').max=100;if(j.percent==null)$('splashBar').removeAttribute('value');else $('splashBar').value=j.percent;if(j.phase==='restart'&&!restartStarted){restartStarted=true;setTimeout(()=>{$('splashText').textContent='Reabrindo o EGC Launcher. Feche esta janela quando a nova aparecer.'},5000)}}else if(ready)$('splash').hidden=true;
@@ -104,9 +110,27 @@ async function ramDialog(){const p=current();if(!p)return;const mem=await api('m
  $('saveRam').onclick=action(()=>{if(!number.checkValidity()){$('ramWarning').textContent='Digite um número inteiro de 2 a '+mem.max+' GB.';return;}return set(Number(number.value))});$('resetRam').onclick=action(()=>set(0))
 }
 function miniButton(label,act,id='',extra=''){return '<button class="miniAction '+extra+'" data-act="'+esc(act)+'" data-target="'+esc(id)+'">'+esc(label)+'</button>'}
+function returningFriends(previous,current){
+ if(!previous||previous.id!==current.id)return [];
+ const offline=new Set(previous.friends.filter(f=>f.accepted&&previous.now-f.seen>=35).map(f=>f.id));
+ return current.friends.filter(f=>f.accepted&&current.now-f.seen<35&&offline.has(f.id));
+}
+function friendNotice(name){
+ const title=language==='en'?'Friend online':'Amigo online';
+ window.egcRecordNotice?.(title,name);
+ if(window.egcPresenceToast&&window.chrome?.webview){
+  window.chrome.webview.postMessage({kind:'friend-online',name,title,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches});return;
+ }
+ const toast=document.createElement('div');
+ toast.className='friendToast';toast.setAttribute('role','status');
+ toast.innerHTML='<div class="friendGlyph">'+icon('users')+'</div><div><small>'+esc(title)+'</small><strong>'+esc(name)+'</strong></div>';
+ const host=document.querySelector('dialog[open]')||$('toasts');
+ for(const old of [...host.querySelectorAll('.friendToast')].slice(0,-2))old.remove();
+ host.append(toast);setTimeout(()=>toast.remove(),3000);
+}
 function renderSocial(){
  if(!social)return;const s=social,leader=s.party===s.id;
- $('socialName').textContent=s.name||state.settings.profile?.name||'Conta EGC';$('friendCode').textContent='ID: '+s.id;$('copyFriend').dataset.act='copy';$('copyFriend').dataset.target=s.id;socialConnection(true,'Conectado ao hub'+(state.local?' local':''));
+ $('socialName').textContent=s.name||state.settings.profile?.name||'Conta EGC';$('socialLogin').textContent=tr('Gerenciar conta EGC');$('friendCode').textContent='ID: '+s.id;$('copyFriend').dataset.act='copy';$('copyFriend').dataset.target=s.id;socialConnection(true,'Conectado ao hub'+(state.local?' local':''));
  $('friendCount').textContent=s.friends.filter(f=>f.accepted&&s.now-f.seen<35).length+' online';$('partyCount').textContent=s.party?s.members.length+'/8':'Sem party';
  const key=JSON.stringify([s.id,s.party,s.members,s.friends.map(f=>[f.id,f.name,f.accepted,f.incoming,s.now-f.seen<35]),s.invites]);if(socialMarkup===key)return;socialMarkup=key;
  const friends=[...s.friends].sort((a,b)=>Number(!b.accepted&&b.incoming)-Number(!a.accepted&&a.incoming)||Number(s.now-a.seen>=35)-Number(s.now-b.seen>=35)||a.name.localeCompare(b.name));
@@ -116,9 +140,13 @@ function renderSocial(){
  $('partyControls').hidden=!s.party;$('inviteFriends').disabled=!leader;voice.changed();
 }
 async function sync(){
- if(!state.socialSaved){if(social){resetSocial();await voice.sync({id:'',members:[],party:null},[])}socialConnection(false,'Entre com seu nick EGC e PIN');return;}
- const cursorKey='cursor:'+profileKey;let cursor=Number(sessionStorage.getItem(cursorKey)||0);
- let data;try{data=await api('hub/sync',{cursor,session:sessionId,call:!!social?.party,voice:voice.routeState()})}catch(e){if(social){resetSocial();await voice.sync({id:'',members:[],party:null},[])}socialConnection(false,e.message.includes('Sessão EGC')?'Sessão expirada. Entre com seu PIN.':'Hub indisponível · tentando reconectar');return}social=data;renderSocial();await voice.sync(data,[...(state.ice||[]),...(data.turn||[])]);voice.changed();
+ if(!state.socialSaved){if(social){resetSocial();await voice.sync({id:'',members:[],party:null},[])}socialConnection(false,'Conecte seu perfil EGC para jogar com amigos');$('socialLogin').textContent=tr('Ativar amigos e party');return;}
+ const revision=socialRevision;
+ const cursorKey='cursor:'+profileKey+':'+(state.socialId||'');let cursor=Number(sessionStorage.getItem(cursorKey)||0);
+ let data;try{data=await api('hub/sync',{cursor,session:sessionId,call:!!social?.party,voice:voice.routeState()})}catch(e){if(revision!==socialRevision)return;if(social){resetSocial();await voice.sync({id:'',members:[],party:null},[])}socialConnection(false,e.message.includes('Sessão EGC')?'Sessão expirada. Entre com seu PIN.':'Hub indisponível · tentando reconectar');return}if(revision!==socialRevision)return;
+ const online=returningFriends(social,data);social=data;renderSocial();
+ if(state.settings.notifications)for(const friend of online)friendNotice(friend.name);
+ await voice.sync(data,[...(state.ice||[]),...(data.turn||[])]);voice.changed();
  for(const evt of data.events){try{const d=JSON.parse(evt.doc);if(evt.kind==='world'&&evt.sender===data.party)worldInvite(d);if(evt.kind==='signal')await voice.handle(evt.sender,d);if(evt.kind==='play'&&evt.sender===data.party&&state.settings.follow){if(state.job.phase==='playing'&&state.job.pack===d.id)continue;await play(d.id,true);notice('Acompanhando o líder da party.','Party')}}catch(e){fail(e)}finally{cursor=evt.id;sessionStorage.setItem(cursorKey,String(cursor))}}
 }
 function settings(){document.querySelectorAll('[data-pref]').forEach(i=>i.checked=state.settings[i.dataset.pref]);for(const [k,v] of Object.entries({sensitivity:100,gain:100,noise:true})){if(k==='noise')$(k).checked=voice.prefs[k]??v;else $(k).value=voice.prefs[k]??v}$('gainOut').value=$('gain').value+'%';$('sensitivityOut').value=$('sensitivity').value+'%'}
@@ -154,7 +182,7 @@ async function devices({requestPermission=false,force=false}={}){
 // O consentimento do EGC nunca substitui a autorização do WebView2/Windows.
 let micConsentPending=null;
 async function requestMicConsent(){
- if(window.egcNativePermissions)return true;
+ if(globalThis.egcNativePermissions)return true;
  try{if((await navigator.permissions?.query({name:'microphone'}))?.state==='granted')return true}catch{}
  if(micConsentPending)return micConsentPending;
  const modal=$('micConsent');
@@ -174,18 +202,28 @@ let deviceTimer;
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{clearTimeout(deviceTimer);deviceTimer=setTimeout(()=>devices().catch(fail),350)});
 
 async function updatePrompt(manual=false){const u=await api('check-update');if(!u.version){if(manual)notice('Nenhuma nova release configurada disponível.');return}dialog('<h2>Atualização disponível</h2><p>EGC Launcher '+esc(u.version)+' está pronto para baixar.</p><button class="primary" id="now">Atualizar agora</button><button class="secondary" id="later">Mais tarde</button>');$('now').onclick=action(async()=>{await api('update');close();await tick()});$('later').onclick=close}
+let updatingCatalog=false;
+async function refreshLibraryStatus(){
+ if(updatingCatalog)return;
+ updatingCatalog=true;
+ try{
+  if(Date.now()-lastCatalog>15000)await refreshCatalog();
+  if(Date.now()-lastPing>30000)await status();
+ }catch(e){if(!window.lastFailure||Date.now()-window.lastFailure>30000){fail(e);window.lastFailure=Date.now()}}
+ finally{updatingCatalog=false}
+}
 async function tick(){
  if(ticking||restartStarted)return;ticking=true;
- try{state=await api('state');drawProfile();drawJob();if(awaitingMS&&state.settings.profile&&state.settings.profile.mode==='microsoft'&&state.oauthRevision!==msPrevious){awaitingMS=false;close();notice('Conta Microsoft conectada.');/* DEV: verificação somente manual */ void 0}if(Date.now()-lastCatalog>15000)await refreshCatalog();if(Date.now()-lastPing>30000)await status();await sync()}catch(e){if(!window.lastFailure||Date.now()-window.lastFailure>30000){fail(e);window.lastFailure=Date.now()}}finally{ticking=false}
+ try{state=await api('state');drawProfile();drawJob();if(awaitingMS&&state.settings.profile&&state.settings.profile.mode==='microsoft'&&state.oauthRevision!==msPrevious){awaitingMS=false;close();notice('Conta Microsoft conectada.');if(!state.socialSaved){setSocialOpen(true);communityDialog()}}refreshLibraryStatus();await sync()}catch(e){if(!window.lastFailure||Date.now()-window.lastFailure>30000){fail(e);window.lastFailure=Date.now()}}finally{ticking=false}
 }
-document.addEventListener('click',action(async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.view){openView(b.dataset.view);drawPacks();return}if(b.dataset.pack){selected=b.dataset.pack;localStorage.setItem('selectedPack',selected);openView('instance');drawPacks();await status();return}const act=b.dataset.act,id=b.dataset.target;if(!act)return;if(act==='world'){shareWorld();return}if(act==='copy'){await navigator.clipboard.writeText(id);notice('Código copiado.');return}if(['create','join'].includes(act))await voice.context();await api('hub/'+act,{target:id});if(act==='invite')notice('Convite enviado.','Party');if(act==='leave'||act==='join')close();await tick()}));
+document.addEventListener('click',action(async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.view){openView(b.dataset.view);drawPacks();return}if(b.dataset.pack){selected=b.dataset.pack;localStorage.setItem('selectedPack',selected);openView('instance');drawPacks();await status();return}const act=b.dataset.act,id=b.dataset.target;if(!act)return;if(act==='world'){shareWorld();return}if(act==='copy'){await navigator.clipboard.writeText(id);notice('Código copiado.');return}if(['create','join'].includes(act))voice.context().catch(()=>{});await api('hub/'+act,{target:id});if(act==='invite')notice('Convite enviado.','Party');if(act==='leave'||act==='join')close();await tick()}));
 document.addEventListener('submit',e=>e.preventDefault());
 let avatarPlayPending=false;
-$('play').onclick=action(async()=>{if(state?.job.phase==='playing'){if(state.job.pack===selected&&!state.job.stopping)confirmEGC('Encerrar Minecraft?','O jogo receberá um pedido normal de fechamento. Salve seu mundo antes.',async()=>{close();state.job=await api('stop-game');drawJob()});return;}if(['install','starting'].includes(state.job.phase)){state.job=await api('cancel-game');drawJob();return;}if(avatarPlayPending||$('play').disabled)return;avatarPlayPending=true;const id=selected;try{await egcAvatar.shoot($('play')).catch(()=>{});if(selected===id&&view==='instance')await play(id);}finally{avatarPlayPending=false;}});$('repairPack').onclick=()=>{const id=selected;confirmEGC('Reparar instância?','Baixa e restaura os arquivos gerenciados do modpack. Seus mundos e opções locais serão preservados.',async()=>{close();state.job=await api('repair',{id});drawJob();});};$('account').onclick=account;$('packSettings').onclick=$('ramLink').onclick=action(ramDialog);$('closeDialog').onclick=close;
+$('play').onclick=action(async()=>{if(state?.job.phase==='playing'){if(state.job.pack===selected&&!state.job.stopping)confirmEGC('Encerrar Minecraft?','O jogo receberá um pedido normal de fechamento. Salve seu mundo antes.',async()=>{close();state.job=await api('stop-game');drawJob()});return;}if(['install','starting'].includes(state.job.phase)){state.job=await api('cancel-game');drawJob();return;}if(avatarPlayPending||$('play').disabled)return;avatarPlayPending=true;const id=selected;try{egcAvatar.shoot($('play')).catch(()=>{});await play(id);}finally{avatarPlayPending=false;}});$('repairPack').onclick=()=>{const id=selected;confirmEGC('Reparar instância?','Baixa e restaura os arquivos gerenciados do modpack. Seus mundos e opções locais serão preservados.',async()=>{close();state.job=await api('repair',{id});drawJob();});};$('account').onclick=account;$('packSettings').onclick=$('ramLink').onclick=action(ramDialog);$('closeDialog').onclick=close;
 $('allLogs').onclick=()=>dialog('<h2>Histórico de atualizações</h2><p>'+esc(current().name)+' · '+esc(current().release)+'</p><pre>'+esc(current().log||'Ainda sem atualizações.')+'</pre>');
 $('bell').onclick=()=>dialog('<h2>Notificações</h2>'+(historyLog.length?historyLog.map(n=>'<p><b>'+esc(n.title)+'</b><br>'+esc(n.message)+'</p>').join(''):'<p>Nenhuma notificação nesta sessão.</p>'));
 $('discord').onclick=()=>{if(/^https:\/\/(discord\.gg\/|discord\.com\/invite\/)/i.test(state.discord))window.open(state.discord,'_blank','noopener,noreferrer');else notice('O administrador ainda precisa cadastrar o convite do ElGatoCarioca.','Nosso Discord',true)};
-$('friendForm').onsubmit=action(async()=>{await api('hub/friend',{target:$('friendTarget').value.trim()});$('friendTarget').value='';await tick()});
+$('friendForm').onsubmit=action(async()=>{await api('hub/friend',{target:$('friendTarget').value.trim().toLowerCase()});$('friendTarget').value='';await tick()});
 $('linkGame').onclick=action(async()=>{const d=await api('hub/link-code');dialog('<h2>Vincular ao servidor</h2><p>No Minecraft, entre no servidor com EGCParty e digite em até 5 minutos:</p><pre>/egc vincular '+esc(d.code)+'</pre>')});
 $('inviteFriends').onclick=()=>{const candidates=(social?.friends||[]).filter(f=>f.accepted&&!social.members.some(m=>m.id===f.id));dialog('<h2>Convidar amigos</h2>'+(candidates.length?candidates.map(f=>'<div class="person"><b>'+esc(f.name)+'</b>'+btn('Convidar','invite',f.id)+'</div>').join(''):'<p>Nenhum amigo disponível para convidar. Adicione amigos pelo código.</p>'))};
 for(const b of document.querySelectorAll('[data-stream-pref]'))b.onclick=action(async()=>{await voice.configure(b.dataset.streamPref,b.dataset.value);$(b.dataset.streamPref).value=b.dataset.value});
@@ -195,7 +233,7 @@ document.addEventListener('change',action(async e=>{const t=e.target;if(t.datase
 $('quitLauncher').onclick=()=>confirmEGC('Sair do EGC Launcher?','O Minecraft e a chamada desta sessão serão encerrados.',async()=>{await api('exit');close()});
 $('checkUpdate').onclick=action(async()=>{const b=$('checkUpdate');if(b.disabled)return;b.disabled=true;try{await updatePrompt(true)}finally{b.disabled=false}});
 async function init(){
- try{state=await api('state');for(const k of ['inputDevice','outputDevice','inputLabel','outputLabel'])if(state.settings.audio?.[k]!==undefined)voice.prefs[k]=state.settings.audio[k];for(const k of ['inputDevice','outputDevice'])if(voice.prefs[k]==='default')voice.prefs[k]='';$('version').textContent='v'+state.version+' DEV';drawProfile();settings();
+ try{state=await api('state');for(const k of ['inputDevice','outputDevice','inputLabel','outputLabel'])if(state.settings.audio?.[k]!==undefined)voice.prefs[k]=state.settings.audio[k];for(const k of ['inputDevice','outputDevice'])if(voice.prefs[k]==='default')voice.prefs[k]='';$('version').textContent='v'+state.version+(state.channel==='dev'?' DEV':'');drawProfile();settings();
  await refreshCatalog();await status();if(state.startup)notice('EGC Launcher iniciado.');}
  catch(e){fail(e);if(!state){$('splashText').textContent='Não foi possível abrir o serviço local. Abra Iniciar.cmd.';return}}
  await new Promise(r=>setTimeout(r,400));ready=true;$('splash').hidden=true;if(!state.settings.onboarded)welcome();else if(!state.settings.profile)account();else /* DEV: verificação somente manual */ void 0;
