@@ -1,3 +1,4 @@
+
 {
   "hub": "",
   "discord": "https://discord.gg/JVU9FdFrXY",
@@ -9,7 +10,7 @@
     }
   ],
   "catalogHub": "https://egc-launcher.chilecentral.cloudapp.azure.com",
-  "releaseChannel": "public"
+  "releaseChannel": "public",
   "discordApplicationId": "1578440995656441966",
   "socialHub": "https://egc-launcher.chilecentral.cloudapp.azure.com"
 }
