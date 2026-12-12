@@ -41,7 +41,7 @@ class Test018(unittest.TestCase):
    response=Response(data,200,{'Content-Length':str(len(data))})
    with patch.object(game,'DATA',root),patch.object(game,'engine',return_value=Mock()),patch.object(game,'ensure_runtime',return_value='1.21.1'),patch.object(game,'urlopen',return_value=response) as net:
     folder,_,_=game.install(item,lambda *a:None);(folder/'mods/test.jar').write_text('wrong');game.install(item,lambda *a:None,repair=True)
-    net.assert_called_once();self.assertEqual((folder/'mods/test.jar').read_text(),'correct')
+    net.assert_called_once();self.assertEqual((folder/'mods/test.jar').read_text(encoding='utf-8-sig'),'correct')
  def test_mrpack_parallel(self):
   import json
   with tempfile.TemporaryDirectory() as tmp:

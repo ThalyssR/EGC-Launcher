@@ -12,7 +12,9 @@ using Microsoft.Web.WebView2.Core;
 internal sealed class EGCWindow : Form {
     readonly string root, slot; readonly int parent; readonly WebView2 view = new WebView2();
     readonly Timer timer = new Timer(); readonly NotifyIcon tray = new NotifyIcon(); readonly ContextMenuStrip menu = new ContextMenuStrip(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
-    bool shutdown, initiallyHidden, loaded, resizing; string currentPreset="large";
+    bool shutdown, initiallyHidden, loaded, resizing; string currentPreset="normal";
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
     Uri origin;
     readonly List<FriendToast> friendToasts = new List<FriendToast>();
     void DismissFriendToasts(){
@@ -47,10 +49,10 @@ internal sealed class EGCWindow : Form {
         root = Path.GetFullPath(a[0]); slot = a[1]; parent = int.Parse(a[2]); initiallyHidden = a[3]=="hidden";
         if(initiallyHidden)Opacity=0;
         Text = "EGC Launcher · ElGatoCarioca ["+slot+"-"+parent+"]";
-        StartPosition=FormStartPosition.CenterScreen; FormBorderStyle=FormBorderStyle.FixedDialog; SizeGripStyle=SizeGripStyle.Hide; MaximizeBox=false; MinimizeBox=true; AutoScaleMode=AutoScaleMode.None;
+        StartPosition=FormStartPosition.CenterScreen; FormBorderStyle=FormBorderStyle.None; SizeGripStyle=SizeGripStyle.Hide; MaximizeBox=false; MinimizeBox=true; AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(16,19,18); view.Dock=DockStyle.Fill; Controls.Add(view);
         try { Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-        string preset="large"; try { preset=json.Deserialize<string>(File.ReadAllText(Path.Combine(Directory.GetParent(root).FullName,"window-preset.json"))); } catch { }
+        string preset="normal"; try { preset=json.Deserialize<string>(File.ReadAllText(Path.Combine(Directory.GetParent(root).FullName,"window-preset.json"))); } catch { }
         ResizePreset(preset);
         tray.Icon=Icon??SystemIcons.Application; tray.Text="EGC Launcher"; tray.Visible=true;
         menu.BackColor=Color.FromArgb(28,39,30);menu.ForeColor=Color.FromArgb(218,241,201);menu.ShowImageMargin=false;menu.Padding=new Padding(6);
@@ -81,6 +83,13 @@ internal sealed class EGCWindow : Form {
                     try{FriendMessage(e.Source,e.WebMessageAsJson);}catch(ArgumentException){}catch(InvalidOperationException){}
                 };
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.egcNativePermissions=true;window.egcPresenceToast=true;");
+                core.WebMessageReceived+=(sender,e)=>{
+                    Uri source;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out source)||source.GetLeftPart(UriPartial.Authority)!=origin.GetLeftPart(UriPartial.Authority))return;
+                    string msg=e.WebMessageAsJson;
+                    if(msg=="\"window-min\"")WindowState=FormWindowState.Minimized;
+                    if(msg=="\"window-close\"")Close();
+                    if(msg=="\"window-drag\""){ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
+                };
                 core.Navigate(origin.AbsoluteUri); loaded=true; if(initiallyHidden)Hide(); Opacity=1;
             } catch(Exception e) { MessageBox.Show("Falha ao abrir WebView2: "+e.Message,"EGC Launcher"); shutdown=true; Close(); }
         };
@@ -102,7 +111,7 @@ internal sealed class EGCWindow : Form {
         MinimumSize=System.Drawing.Size.Empty; MaximumSize=System.Drawing.Size.Empty; Size=new Size((int)(w*scale),(int)(h*scale)); MinimumSize=Size; MaximumSize=Size; if(Left<area.Left||Top<area.Top||Right>area.Right||Bottom>area.Bottom)Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
         }finally{resizing=false;}
     }
-    void ShowLauncher(){initiallyHidden=false;Show();WindowState=FormWindowState.Normal;Activate();BringToFront();}
+    void ShowLauncher(){bool restored=!Visible||WindowState==FormWindowState.Minimized;initiallyHidden=false;Show();WindowState=FormWindowState.Normal;Activate();BringToFront();if(restored&&view.CoreWebView2!=null)view.CoreWebView2.ExecuteScriptAsync("window.egcRestored?.()");}
     sealed class EGCColors:ProfessionalColorTable{
        public override Color ToolStripDropDownBackground{get{return Color.FromArgb(28,39,30);}}
        public override Color MenuItemSelected{get{return Color.FromArgb(64,91,51);}}
@@ -116,7 +125,7 @@ internal sealed class EGCWindow : Form {
         if(File.Exists(gamePath)&&!File.Exists(readyPath))try{
             var game=Read(gamePath);
             if(Convert.ToInt32(game["pid"])==parent)using(var gp=Process.GetProcessById(Convert.ToInt32(game["gamePid"]))){
-                if(!gp.HasExited && gp.MainWindowHandle!=IntPtr.Zero){
+                if(!gp.HasExited && gp.MainWindowHandle!=IntPtr.Zero && (!game.ContainsKey("hideAfter") || DateTime.UtcNow >= new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Convert.ToDouble(game["hideAfter"])))){
                     Hide();
                     File.WriteAllText(readyPath,"{}");
                 }

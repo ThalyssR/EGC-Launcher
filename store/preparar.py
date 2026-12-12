@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ('common.py','desktop.py','editorial.py','game.py','httpdiag.py','hub.py','instancezip.py',
+FILES = ('common.py','desktop.py','editorial.py','game.py','httpdiag.py','hub.py','social_service.py','mascot.py','instancezip.py','survival.py',
          'launcher.pyw','lifecycle.py','presence.py','memory.py','multi.py','overlay.py','updates.py',
          'voicebridge.py','catalog.json','community.json','tray.ps1','requirements.txt','LICENSE')
 DLLS = ('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','NOTICE.txt')
@@ -69,7 +69,7 @@ def apply(info, progress):
     replace_between(desktop, 'def startup(enabled):', 'def protect(value,decode=False):',
                     'def startup(enabled):\n    return  # Managed by the Store edition; no Run key.\n\n')
     replace_once(desktop, "        self.settings.pop('discordPresence',None)", "        self.settings['startup']=False\n        self.settings.pop('discordPresence',None)")
-    replace_once(desktop, '                if "startup" in d: startup(bool(d["startup"]))', '                if "startup" in d: d={**d,"startup":False}')
+    replace_once(desktop, '                if "startup" in d: startup(bool(d["startup"]))', '                if d.get("startup"): os.startfile("ms-settings:startupapps")\n                if "startup" in d: d={**d,"startup":False}')
     replace_between(desktop, '        if action=="check-update":', '        raise ValueError("Operação desconhecida.")',
                     '        if action=="check-update":\n            return {"version": None, "store": True}\n        if action=="update":\n            raise PermissionError("Atualize pela Microsoft Store.")\n')
     # Keep the ordinary UI unchanged outside the staged Store edition.
@@ -77,8 +77,8 @@ def apply(info, progress):
     replace_once(html, '<label><input type="checkbox" data-pref="startup"> Iniciar com o Windows</label>', '<label hidden><input type="checkbox" data-pref="startup" disabled> Iniciar com o Windows</label>')
     replace_once(html, '<button class="secondary" id="checkUpdate">Verificar atualização</button>', '<button class="secondary" id="checkUpdate" disabled>Atualizações pela Microsoft Store</button>')
     js = stage/'web/app.js'
-    replace_once(js, '<label><input type="checkbox" id="welcomeStartup" checked> Iniciar com o Windows (recomendado)</label>', '<label hidden><input type="checkbox" id="welcomeStartup" disabled> Iniciar com o Windows</label>')
     replace_once(js, "$('version').textContent='v'+state.version+(state.channel==='dev'?' DEV':'')", "$('version').textContent='v'+state.version+' STORE'")
+    replace_once(stage/"web/studio.js", "Abra o EGC automaticamente ao entrar no computador.", "Escolha Sim para abrir as opções de Inicialização do Windows e ativar o EGC Launcher.")
     # Prevent a missing packaged dependency from triggering a remote pip installation.
     game = stage/'game.py'
     replace_once(game, '    if private.is_dir() and str(private) not in sys.path: site.addsitedir(str(private))', '    # Store: only use the bundled Python dependencies.')
@@ -102,6 +102,7 @@ def prepare(root, runtime, stage):
     (stage/'native').mkdir()
     for f in DLLS:
         shutil.copy2(root/'native'/f,stage/'native'/f)
+    shutil.copy2(root/'native/egc-skins.jar',stage/'native/egc-skins.jar')
     shutil.copytree(runtime,stage/'python',ignore=shutil.ignore_patterns('__pycache__','*.pyc','.git'))
     # Docs, headers, development library files and scripts are not used at runtime.
     for name in ('Doc','include','libs','Scripts'):

@@ -39,7 +39,7 @@ class Test016(unittest.TestCase):
    def fake_download(url,dest,*args):dest.write_bytes(archive.read_bytes())
    with patch.object(game,'DATA',root),patch.object(game,'engine',return_value=Mock()),patch.object(game,'download',side_effect=fake_download),patch.object(game,'ensure_runtime',return_value='1.21.1'):
     dest,version,changed=game.install(item,lambda *a:None,repair=True)
-   self.assertTrue(changed);self.assertEqual((dest/'mods/example.jar').read_bytes(),b'new');self.assertEqual((dest/'saves/world/level.dat').read_bytes(),b'world');self.assertEqual((dest/'options.txt').read_text(),'my opts')
+   self.assertTrue(changed);self.assertEqual((dest/'mods/example.jar').read_bytes(),b'new');self.assertEqual((dest/'saves/world/level.dat').read_bytes(),b'world');self.assertEqual((dest/'options.txt').read_text(encoding='utf-8-sig'),'my opts')
  def test_guest_cannot_directly_bypass_entitlement(self):
   with patch.object(game,'engine',return_value=Mock()):
    with self.assertRaises(PermissionError):game.launch({},Path('.'),'x',{'mode':'guest','name':'Local'},'0',4)

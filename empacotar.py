@@ -3,7 +3,7 @@ import argparse,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 from common import VERSION
-CLIENT=['common.py','desktop.py','memory.py','hub.py','game.py','updates.py','overlay.py','lifecycle.py','multi.py','voicebridge.py','tray.ps1','launcher.pyw','encerrar.pyw','Encerrar-EGC.cmd','Iniciar.cmd','Preparar Minecraft.cmd','community.json','catalog.json','requirements.txt','LICENSE','README.md','ALTERACOES-0.1.10.txt']
+CLIENT=['common.py','desktop.py','memory.py','hub.py','social_service.py','mascot.py','game.py','updates.py','overlay.py','lifecycle.py','multi.py','voicebridge.py','tray.ps1','launcher.pyw','encerrar.pyw','Encerrar-EGC.cmd','Iniciar.cmd','Preparar Minecraft.cmd','community.json','catalog.json','requirements.txt','LICENSE','README.md','ALTERACOES-0.1.10.txt']
 def put(z,base,name):
  p=base/name
  if p.is_dir():

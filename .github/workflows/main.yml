@@ -43,8 +43,19 @@ jobs:
       - name: Executar testes
         run: python -m unittest discover -s . -p "test_*.py" -v
 
-      - name: Testar notificacoes de amigos
-        run: node tests/friend-online.test.cjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar interface, efeitos e integracao
+        shell: pwsh
+        run: |
+          Get-ChildItem web/*.js | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE) { throw $_.Name }
+          }
+          node --test (Get-ChildItem tests/*.test.cjs).FullName
+          if ($LASTEXITCODE) { throw 'Falha nos testes da interface' }
+          if (!(Test-Path native/egc-skins.jar)) { throw 'Agente de skins ausente' }
 
       - name: Preparar runtime Python
         shell: powershell
@@ -69,15 +80,15 @@ jobs:
       - name: Compilar EGC Launcher
         shell: powershell
         run: |
-          $desktop = [Environment]::GetFolderPath('Desktop')
+          $desktop = Join-Path $env:RUNNER_TEMP 'egc-output'
           New-Item -ItemType Directory -Path $desktop -Force
-          .\Criar-EXE.ps1 -RuntimeFolder "$env:GITHUB_WORKSPACE"
+          .\Criar-EXE.ps1 -RuntimeFolder "$env:GITHUB_WORKSPACE" -OutputFolder $desktop
 
       - name: Preparar arquivos finais
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path dist -Force
-          $desktop = [Environment]::GetFolderPath('Desktop')
+          $desktop = Join-Path $env:RUNNER_TEMP 'egc-output'
           $version = (python -c "from common import VERSION; print(VERSION)").Trim()
           if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION invalida" }
           $exe = Join-Path $desktop "EGC Launcher $version.exe"

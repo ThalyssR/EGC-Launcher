@@ -1,10 +1,6 @@
-# EGC Launcher — DEV
+# EGC Launcher
 
-Repositório destinado ao desenvolvimento e aos testes internos do EGC Launcher.
-
-Esta edição experimental pode conter funcionalidades incompletas, instabilidades e alterações ainda não disponibilizadas na versão oficial.
-
-Para usuários da comunidade, recomendamos a edição oficial do EGC Launcher.
+Canal público do EGC Launcher para Windows. A compilação e os testes são executados pelo GitHub Actions. A distribuição da Microsoft Store usa o fluxo manual EGC Launcher Microsoft Store.
 
 ## Informações legais
 
